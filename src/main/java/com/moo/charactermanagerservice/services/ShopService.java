@@ -61,6 +61,9 @@ public class ShopService {
     private static final Set<String> SUPPORTED_CATEGORIES =
             Set.of("WEAPON", "ARMOR", "MATERIAL_COMPONENT", "GEAR", "TRANSPORT");
 
+    /** The one message for every refusal to put an artifact up for sale. */
+    static final String ARTIFACT_NOT_SOLD = "Artifacts have no price and cannot be sold in a shop";
+
     private final CombatSessionRepository sessionRepository;
     private final SessionShopRepository shopRepository;
     private final SessionShopAttendeeRepository attendeeRepository;
@@ -261,7 +264,9 @@ public class ShopService {
             }
             item = requireCatalogItem(itemKey);
             if (shop.getShopId() == null) {
-                if (!item.getCategory().equals(shop.getCategory())) {
+                // A standard shop sells the mundane items of its category; a magic
+                // item is sold only as a line of a curated shop.
+                if (!item.getCategory().equals(shop.getCategory()) || MagicItemRules.isMagic(item)) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Item is not sold at this shop");
                 }
                 unitCostCp = item.getCostCp();
@@ -272,6 +277,11 @@ public class ShopService {
                                 HttpStatus.BAD_REQUEST, "Item is not sold at this shop"));
                 unitCostCp = line.getPriceCp() != null ? line.getPriceCp() : item.getCostCp();
             }
+        }
+        // An artifact has no price and is never sold. No shop line can hold one
+        // (CuratedShopService refuses it), so this only stops a line that slipped in.
+        if (item != null && MagicItemRules.isArtifact(item.getRarity())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ARTIFACT_NOT_SOLD);
         }
         long totalCostCp = unitCostCp * qty;
 
@@ -331,6 +341,7 @@ public class ShopService {
      * price snapshot on the line ({@code unitCostCp}, ad-hoc/DM-granted items);
      * a catalog entry with the same name (starting equipment carries a name and
      * nothing else). An item none of those can price still sells — for nothing.
+     * An artifact is the exception: it has no price and is never sold (400).
      * Dropped items can't be sold (they are no longer held — use Discard);
      * equipped items sell fine and are simply removed, no explicit unequip step
      * needed.
@@ -365,9 +376,18 @@ public class ShopService {
         }
 
         Long baseUnitCp = null;
+        String rarity = entry.get("rarity") instanceof String r ? r : null;
         Object catalogKey = entry.get("catalogKey");
         if (catalogKey instanceof String key) {
-            baseUnitCp = srdItemRepository.findByItemKey(key).map(SrdItem::getCostCp).orElse(null);
+            SrdItem catalogItem = srdItemRepository.findByItemKey(key).orElse(null);
+            if (catalogItem != null) {
+                baseUnitCp = catalogItem.getCostCp();
+                if (catalogItem.getRarity() != null) rarity = catalogItem.getRarity();
+            }
+        }
+        // An artifact has no price, so a shop would take it for nothing: refuse the sale.
+        if (MagicItemRules.isArtifact(rarity)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ARTIFACT_NOT_SOLD);
         }
         if (baseUnitCp == null && entry.get("unitCostCp") instanceof Number n) {
             baseUnitCp = n.longValue();
@@ -433,8 +453,13 @@ public class ShopService {
 
     // --- internals -----------------------------------------------------------
 
+    /**
+     * A standard shop's stock: the mundane items of its category. Magic items
+     * are left out: a DM sells one by adding it to a curated shop.
+     */
     private List<ShopItemView> catalogItems(String category) {
         return srdItemRepository.findByCategoryOrderByNameAsc(category).stream()
+                .filter(i -> !MagicItemRules.isMagic(i))
                 .map(i -> new ShopItemView(
                         i.getItemKey(), i.getName(), i.getCategory(), i.getCostCp(),
                         i.getWeight(), json.parseObject(i.getDetails()),

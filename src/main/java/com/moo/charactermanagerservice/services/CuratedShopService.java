@@ -141,8 +141,11 @@ public class CuratedShopService {
         ShopItem item = new ShopItem();
         item.setShopId(shopId);
         if (key != null) {
-            if (srdItemRepository.findByItemKey(key).isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Item not found: " + key);
+            SrdItem catalogItem = srdItemRepository.findByItemKey(key)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND, "Item not found: " + key));
+            if (MagicItemRules.isArtifact(catalogItem.getRarity())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ShopService.ARTIFACT_NOT_SOLD);
             }
             if (shopItemRepository.findByShopIdAndCatalogItemKey(shopId, key).isPresent()) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Item is already in this shop");
@@ -165,7 +168,9 @@ public class CuratedShopService {
     /**
      * Bulk-add every catalog item of a category to the shop — the "start from a
      * standard template" helper. Items already present are skipped; added lines
-     * inherit the catalog price (no override), ready for the DM to tweak.
+     * inherit the catalog price (no override), ready for the DM to tweak. Only
+     * the mundane items come in, as in a standard shop: a magic item is added
+     * to the shop one at a time.
      */
     @Transactional
     public CuratedShopView importCategory(Long shopId, String category, UUID dmUserId) {
@@ -177,6 +182,7 @@ public class CuratedShopService {
         Set<String> existing = shopItemRepository.findByShopId(shopId).stream()
                 .map(ShopItem::getCatalogItemKey).filter(Objects::nonNull).collect(Collectors.toSet());
         List<ShopItem> toAdd = srdItemRepository.findByCategoryOrderByNameAsc(normalized).stream()
+                .filter(c -> !MagicItemRules.isMagic(c))
                 .filter(c -> !existing.contains(c.getItemKey()))
                 .map(c -> {
                     ShopItem item = new ShopItem();
@@ -239,12 +245,20 @@ public class CuratedShopService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Every item needs a unique, non-blank catalog key");
         }
-        Set<String> known = srdItemRepository.findByItemKeyIn(keys).stream()
-                .map(SrdItem::getItemKey).collect(Collectors.toSet());
+        List<SrdItem> found = srdItemRepository.findByItemKeyIn(keys);
+        Set<String> known = found.stream().map(SrdItem::getItemKey).collect(Collectors.toSet());
         List<String> unknown = keys.stream().filter(k -> !known.contains(k)).toList();
         if (!unknown.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Unknown catalog keys: " + String.join(", ", unknown));
+        }
+        Set<String> artifacts = found.stream()
+                .filter(c -> MagicItemRules.isArtifact(c.getRarity()))
+                .map(SrdItem::getItemKey).collect(Collectors.toSet());
+        List<String> artifactKeys = keys.stream().filter(artifacts::contains).toList();
+        if (!artifactKeys.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    ShopService.ARTIFACT_NOT_SOLD + ": " + String.join(", ", artifactKeys));
         }
 
         Shop shop = new Shop();
