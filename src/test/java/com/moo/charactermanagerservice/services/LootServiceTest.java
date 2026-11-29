@@ -741,6 +741,69 @@ class LootServiceTest {
                 .satisfies(e -> assertThat(status(e)).isEqualTo(403));
     }
 
+    // --- magic items: rarity and attunement ---
+
+    private static SrdItem sunBlade() {
+        SrdItem item = new SrdItem();
+        item.setId(40L);
+        item.setItemKey("au-sun-blade");
+        item.setName("Sun Blade");
+        item.setCategory("WEAPON");
+        item.setCostCp(500000L);
+        item.setRarity("RARE");
+        item.setRequiresAttunement(true);
+        item.setAttunementNote("by a paladin");
+        item.setDetails("{\"damage\":\"1d8 radiant\"}");
+        return item;
+    }
+
+    @Test
+    void getLoot_carriesRarityAndAttunement_onCatalogLines_notOnCustomOnes() {
+        pool.setDropped(false);
+        when(sessionRepository.findById(1L)).thenReturn(Optional.of(session));
+        when(lootRepository.findBySessionId(1L)).thenReturn(Optional.of(pool));
+        when(lootItemRepository.findBySessionLootIdOrderByIdAsc(20L)).thenReturn(List.of(
+                poolLine(30L, "longsword", null, 1), poolLine(31L, "au-sun-blade", null, 1),
+                poolLine(32L, null, "Goblin Ear", 4)));
+        when(srdItemRepository.findByItemKeyIn(List.of("longsword", "au-sun-blade")))
+                .thenReturn(List.of(longsword(), sunBlade()));
+
+        LootView view = lootService.getLootForUser(1L, dmId);
+
+        assertThat(view.items()).hasSize(3);
+        assertThat(view.items().get(0).rarity()).isNull();
+        assertThat(view.items().get(0).requiresAttunement()).isFalse();
+        assertThat(view.items().get(0).attunementNote()).isNull();
+        assertThat(view.items().get(1).rarity()).isEqualTo("RARE");
+        assertThat(view.items().get(1).requiresAttunement()).isTrue();
+        assertThat(view.items().get(1).attunementNote()).isEqualTo("by a paladin");
+        assertThat(view.items().get(2).rarity()).isNull();
+        assertThat(view.items().get(2).requiresAttunement()).isFalse();
+        assertThat(view.items().get(2).attunementNote()).isNull();
+    }
+
+    @Test
+    void approvedSplit_snapshotsRarityAndAttunement_onALootedMagicItem_andNothingOnAMundaneOne() {
+        pool.setSplitPhase("VOTING");
+        pool.setCoinCpTotal(0L);
+        stubVote(ballots(null, true, true), List.of(itemShare(101L, 30L, 1), itemShare(102L, 31L, 1)),
+                poolLine(30L, "au-sun-blade", null, 1), poolLine(31L, "longsword", null, 1));
+        when(srdItemRepository.findByItemKeyIn(anyList())).thenReturn(List.of(sunBlade(), longsword()));
+        PC thessaly = pc(7L, null);
+        PC brakka = pc(8L, null);
+        when(pcRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(thessaly));
+        when(pcRepository.findByIdForUpdate(8L)).thenReturn(Optional.of(brakka));
+
+        lootService.castVote(1L, true, null, playerId);
+
+        assertThat(thessaly.getInventory()).isEqualTo("[{\"catalogKey\":\"au-sun-blade\",\"name\":\"Sun Blade\","
+                + "\"category\":\"weapon\",\"qty\":1,\"bulk\":1,\"rarity\":\"RARE\","
+                + "\"requiresAttunement\":true,\"attunementNote\":\"by a paladin\",\"damage\":\"1d8 radiant\"}]");
+        assertThat(brakka.getInventory()).isEqualTo("[{\"catalogKey\":\"longsword\",\"name\":\"Longsword\","
+                + "\"category\":\"weapon\",\"qty\":1,\"bulk\":1,"
+                + "\"damage\":\"1d8 slashing\",\"properties\":[\"versatile (1d10)\"]}]");
+    }
+
     // --- helpers ---
 
     private final Map<String, SessionLootBallot> ballotsByName = new HashMap<>();

@@ -397,6 +397,39 @@ class CuratedLootServiceTest {
         verify(lootItemRepository, never()).save(any());
     }
 
+    // --- magic items: rarity and attunement ---
+
+    @Test
+    void getLoot_carriesRarityAndAttunement_onCatalogLines_notOnCustomOnes() {
+        SrdItem cloak = new SrdItem();
+        cloak.setItemKey("au-cloak-of-stars");
+        cloak.setName("Cloak of Stars");
+        cloak.setCategory("GEAR");
+        cloak.setCostCp(0L);
+        cloak.setRarity("ARTIFACT"); // an artifact is fine as loot
+        cloak.setRequiresAttunement(true);
+        cloak.setAttunementNote("by a spellcaster");
+        when(lootRepository.findById(5L)).thenReturn(Optional.of(loot));
+        when(lootItemRepository.findByLootIdOrderByIdAsc(5L)).thenReturn(List.of(
+                catalogLine(1L, "longsword", 1), catalogLine(2L, "au-cloak-of-stars", 1),
+                customLine(3L, "Goblin Ear", null, 4)));
+        when(srdItemRepository.findByItemKeyIn(List.of("longsword", "au-cloak-of-stars")))
+                .thenReturn(List.of(longsword(), cloak));
+
+        CuratedLootView view = service.getLoot(5L, dmId);
+
+        assertThat(view.items()).hasSize(3);
+        assertThat(view.items().get(0).rarity()).isNull();
+        assertThat(view.items().get(0).requiresAttunement()).isFalse();
+        assertThat(view.items().get(0).attunementNote()).isNull();
+        assertThat(view.items().get(1).rarity()).isEqualTo("ARTIFACT");
+        assertThat(view.items().get(1).requiresAttunement()).isTrue();
+        assertThat(view.items().get(1).attunementNote()).isEqualTo("by a spellcaster");
+        assertThat(view.items().get(2).rarity()).isNull();
+        assertThat(view.items().get(2).requiresAttunement()).isFalse();
+        assertThat(view.items().get(2).attunementNote()).isNull();
+    }
+
     private static SrdItem longsword() {
         SrdItem item = new SrdItem();
         item.setId(1L);

@@ -512,6 +512,101 @@ class CuratedShopServiceTest {
                 .satisfies(e -> assertThat(status(e)).isEqualTo(404));
     }
 
+    // --- magic items: rarity and attunement ---
+
+    private static SrdItem magic(String key, String name, String rarity, long costCp) {
+        SrdItem s = srd(key, name, costCp);
+        s.setRarity(rarity);
+        s.setRequiresAttunement(true);
+        s.setAttunementNote("by a paladin");
+        return s;
+    }
+
+    @Test
+    void addItem_throws400_forAnArtifact_andSavesNothing() {
+        when(shopRepository.findById(5L)).thenReturn(Optional.of(shop));
+        when(srdItemRepository.findByItemKey("au-world-splitter"))
+                .thenReturn(Optional.of(magic("au-world-splitter", "World Splitter", "ARTIFACT", 0)));
+
+        assertThatThrownBy(() -> service.addItem(5L, "au-world-splitter", 100L, dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> {
+                    assertThat(status(e)).isEqualTo(400);
+                    assertThat(((ResponseStatusException) e).getReason())
+                            .isEqualTo("Artifacts have no price and cannot be sold in a shop");
+                });
+        verify(shopItemRepository, never()).save(any());
+    }
+
+    @Test
+    void addItem_takesAMagicItemBelowArtifact_andTheViewCarriesItsRarityAndAttunement() {
+        SrdItem sunBlade = magic("au-sun-blade", "Sun Blade", "RARE", 500000);
+        when(shopRepository.findById(5L)).thenReturn(Optional.of(shop));
+        when(srdItemRepository.findByItemKey("au-sun-blade")).thenReturn(Optional.of(sunBlade));
+        when(shopItemRepository.findByShopIdAndCatalogItemKey(5L, "au-sun-blade")).thenReturn(Optional.empty());
+        when(shopItemRepository.findByShopId(5L)).thenReturn(List.of(
+                shopItem(1L, "longsword", null), shopItem(2L, "au-sun-blade", null),
+                customLine(3L, "Healing Draught", 5000L)));
+        when(srdItemRepository.findByItemKeyIn(any()))
+                .thenReturn(List.of(srd("longsword", "Longsword", 1500), sunBlade));
+
+        CuratedShopView view = service.addItem(5L, "au-sun-blade", null, dmId);
+
+        verify(shopItemRepository).save(any(ShopItem.class));
+        assertThat(view.items()).extracting(CuratedShopItemView::name)
+                .containsExactly("Healing Draught", "Longsword", "Sun Blade");
+        CuratedShopItemView custom = view.items().get(0);
+        assertThat(custom.rarity()).isNull();
+        assertThat(custom.requiresAttunement()).isFalse();
+        assertThat(custom.attunementNote()).isNull();
+        CuratedShopItemView mundane = view.items().get(1);
+        assertThat(mundane.rarity()).isNull();
+        assertThat(mundane.requiresAttunement()).isFalse();
+        assertThat(mundane.attunementNote()).isNull();
+        CuratedShopItemView rare = view.items().get(2);
+        assertThat(rare.rarity()).isEqualTo("RARE");
+        assertThat(rare.requiresAttunement()).isTrue();
+        assertThat(rare.attunementNote()).isEqualTo("by a paladin");
+    }
+
+    @Test
+    void importShop_throws400_namingEveryArtifact_andWritesNothing() {
+        when(campaignService.findByIdForDm(1L, dmId)).thenReturn(new Campaign());
+        when(srdItemRepository.findByItemKeyIn(List.of("longsword", "au-world-splitter", "au-sun-blade")))
+                .thenReturn(List.of(srd("longsword", "Longsword", 1500),
+                        magic("au-world-splitter", "World Splitter", "ARTIFACT", 0),
+                        magic("au-sun-blade", "Sun Blade", "RARE", 500000)));
+
+        assertThatThrownBy(() -> service.importShop(1L, new ImportShopRequest("Relics", null, List.of(
+                new ImportShopRequest.Item("longsword", null),
+                new ImportShopRequest.Item("au-world-splitter", 10.0),
+                new ImportShopRequest.Item("au-sun-blade", null))), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> {
+                    assertThat(status(e)).isEqualTo(400);
+                    assertThat(((ResponseStatusException) e).getReason()).isEqualTo(
+                            "Artifacts have no price and cannot be sold in a shop: au-world-splitter");
+                });
+        verify(shopRepository, never()).save(any());
+        verify(shopItemRepository, never()).saveAll(any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void importCategory_bringsInOnlyTheMundaneItems() {
+        when(shopRepository.findById(5L)).thenReturn(Optional.of(shop));
+        when(shopItemRepository.findByShopId(5L)).thenReturn(List.of());
+        when(srdItemRepository.findByCategoryOrderByNameAsc("WEAPON")).thenReturn(List.of(
+                srd("dagger", "Dagger", 200), magic("au-sun-blade", "Sun Blade", "RARE", 500000),
+                magic("au-world-splitter", "World Splitter", "ARTIFACT", 0)));
+
+        service.importCategory(5L, "weapon", dmId);
+
+        ArgumentCaptor<List<ShopItem>> captor = ArgumentCaptor.forClass(List.class);
+        verify(shopItemRepository).saveAll(captor.capture());
+        assertThat(captor.getValue()).extracting(ShopItem::getCatalogItemKey).containsExactly("dagger");
+    }
+
     // --- helpers ---
 
     private static int status(Throwable e) {
