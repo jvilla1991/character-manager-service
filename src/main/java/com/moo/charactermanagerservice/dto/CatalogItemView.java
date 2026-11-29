@@ -9,6 +9,10 @@ import java.util.Map;
  * value {@code ShopService#newInventoryEntry} stamps on a purchase — so the
  * frontend can denormalize a granted item without re-deriving weight bands.
  * {@code category} stays the raw catalog enum (WEAPON); the frontend maps labels.
+ *
+ * <p>{@code rarity} is null for a mundane item, else COMMON, UNCOMMON, RARE,
+ * VERY_RARE, LEGENDARY or ARTIFACT. {@code requiresAttunement} says the item
+ * must be attuned; {@code attunementNote} is who may attune (null when anyone).
  */
 public record CatalogItemView(
         String itemKey,
@@ -17,5 +21,8 @@ public record CatalogItemView(
         long costCp,
         BigDecimal weight,
         BigDecimal bulk,
-        Map<String, Object> details
+        Map<String, Object> details,
+        String rarity,
+        boolean requiresAttunement,
+        String attunementNote
 ) {}

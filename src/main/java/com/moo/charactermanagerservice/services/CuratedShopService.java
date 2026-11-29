@@ -333,7 +333,8 @@ public class CuratedShopService {
         return new CuratedShopItemView(
                 line.getId(), catalog.getItemKey(), catalog.getName(), catalog.getCategory(),
                 line.getPriceCp(), effective, catalog.getWeight(),
-                json.parseObject(catalog.getDetails()), false, null, null);
+                json.parseObject(catalog.getDetails()), false, null, null,
+                catalog.getRarity(), catalog.isRequiresAttunement(), MagicItemRules.attunementNote(catalog));
     }
 
     private CuratedShopItemView toCustomItemView(ShopItem line) {
@@ -341,7 +342,7 @@ public class CuratedShopService {
         return new CuratedShopItemView(
                 line.getId(), null, line.getCustomName(), ShopLines.categoryCode(line),
                 price, price, line.getWeight(), ShopLines.details(line),
-                true, line.getCustomNotes(), line.getBulk());
+                true, line.getCustomNotes(), line.getBulk(), null, false, null);
     }
 
     private Shop requireOwnedShop(Long shopId, UUID dmUserId) {

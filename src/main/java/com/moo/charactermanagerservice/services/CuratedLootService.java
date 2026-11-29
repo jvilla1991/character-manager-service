@@ -233,12 +233,13 @@ public class CuratedLootService {
                         return new CuratedLootItemView(line.getId(), null, line.getCustomName(),
                                 true, line.getCustomNotes(), line.getCategory(), line.getUnitCostCp(),
                                 line.getWeight(), line.getDamage(), line.getArmorClass(), line.getQty(),
-                                line.getBulk());
+                                line.getBulk(), null, false, null);
                     }
                     SrdItem c = catalog.get(line.getCatalogItemKey());
                     if (c == null) return null; // catalog item vanished — skip defensively
                     return new CuratedLootItemView(line.getId(), c.getItemKey(), c.getName(),
-                            false, null, null, null, null, null, null, line.getQty(), null);
+                            false, null, null, null, null, null, null, line.getQty(), null,
+                            c.getRarity(), c.isRequiresAttunement(), MagicItemRules.attunementNote(c));
                 })
                 .filter(Objects::nonNull)
                 .toList();

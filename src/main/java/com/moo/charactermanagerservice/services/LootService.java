@@ -783,13 +783,15 @@ public class LootService {
                         return new LootItemView(line.getId(), null, line.getCustomName(), true,
                                 line.getCustomNotes(), line.getCategory(), line.getUnitCostCp(),
                                 line.getWeight(), line.getDamage(), line.getArmorClass(),
-                                line.getQty(), inPile, line.getUnitCostCp(), line.getBulk());
+                                line.getQty(), inPile, line.getUnitCostCp(), line.getBulk(),
+                                null, false, null);
                     }
                     SrdItem c = catalog.get(line.getCatalogItemKey());
                     if (c == null) return null; // catalog item vanished — skip defensively
                     return new LootItemView(line.getId(), c.getItemKey(), c.getName(), false,
                             null, null, null, null, null, null,
-                            line.getQty(), inPile, c.getCostCp(), null);
+                            line.getQty(), inPile, c.getCostCp(), null,
+                            c.getRarity(), c.isRequiresAttunement(), MagicItemRules.attunementNote(c));
                 })
                 .filter(Objects::nonNull)
                 .toList();

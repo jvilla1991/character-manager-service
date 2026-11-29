@@ -14,6 +14,9 @@ import java.util.Map;
  * standard shop) — the handle a purchase sends back. A custom line
  * ({@code custom} true) has no {@code itemKey}; its stats sit in {@code details}
  * (damage, armorClass, notes) like a catalog entry's.
+ *
+ * <p>{@code rarity} (null = mundane), {@code requiresAttunement} and
+ * {@code attunementNote} are the magic-item fields of the catalog entry.
  */
 public record ShopItemView(
         String itemKey,
@@ -24,5 +27,8 @@ public record ShopItemView(
         Map<String, Object> details,
         Integer stock,
         Long shopItemId,
-        boolean custom
+        boolean custom,
+        String rarity,
+        boolean requiresAttunement,
+        String attunementNote
 ) {}

@@ -411,7 +411,8 @@ public class ShopService {
     }
 
     /**
-     * Raw catalog browse for the DM-grant picker: every item in a category, at
+     * Raw catalog browse for the DM-grant and loot pickers: every item in a
+     * category, magic items and artifacts included (unlike a standard shop), at
      * catalog price, with the effective bulk rating — the same value
      * {@link #newInventoryEntry} stamps at purchase, so the frontend can
      * denormalize a granted item without re-deriving weight bands. Read-only
@@ -425,7 +426,8 @@ public class ShopService {
                 .map(i -> new CatalogItemView(
                         i.getItemKey(), i.getName(), i.getCategory(), i.getCostCp(),
                         i.getWeight(), BulkRules.bulkFor(i.getBulk(), i.getWeight()),
-                        json.parseObject(i.getDetails())))
+                        json.parseObject(i.getDetails()),
+                        i.getRarity(), i.isRequiresAttunement(), MagicItemRules.attunementNote(i)))
                 .toList();
     }
 
@@ -436,7 +438,8 @@ public class ShopService {
                 .map(i -> new ShopItemView(
                         i.getItemKey(), i.getName(), i.getCategory(), i.getCostCp(),
                         i.getWeight(), json.parseObject(i.getDetails()),
-                        null /* unlimited stock in Phase 1 */, null, false))
+                        null /* unlimited stock in Phase 1 */, null, false,
+                        null, false, null))
                 .toList();
     }
 
@@ -479,13 +482,14 @@ public class ShopService {
                     if (line.isCustom()) {
                         return new ShopItemView(null, line.getCustomName(), ShopLines.categoryCode(line),
                                 ShopLines.priceCp(line), line.getWeight(), ShopLines.details(line),
-                                null, line.getId(), true);
+                                null, line.getId(), true, null, false, null);
                     }
                     SrdItem c = catalog.get(line.getCatalogItemKey());
                     if (c == null) return null; // catalog item vanished — skip
                     long cost = line.getPriceCp() != null ? line.getPriceCp() : c.getCostCp();
                     return new ShopItemView(c.getItemKey(), c.getName(), c.getCategory(), cost,
-                            c.getWeight(), json.parseObject(c.getDetails()), null, line.getId(), false);
+                            c.getWeight(), json.parseObject(c.getDetails()), null, line.getId(), false,
+                            c.getRarity(), c.isRequiresAttunement(), MagicItemRules.attunementNote(c));
                 })
                 .filter(Objects::nonNull)
                 .sorted(Comparator.comparing(ShopItemView::name))
