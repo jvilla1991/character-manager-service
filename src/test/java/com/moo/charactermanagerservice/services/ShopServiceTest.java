@@ -1082,6 +1082,146 @@ class ShopServiceTest {
         verify(pcRepository, never()).save(any());
     }
 
+    // --- custom magic items, and attunement when an item is sold ---
+
+    private static ShopItem starCloak() {
+        ShopItem i = customLine(6L, "Cloak of Stars", 900000L);
+        i.setCategory("gear");
+        i.setCustomNotes("Six stars shine on its hem.");
+        i.setRarity("VERY_RARE");
+        i.setRequiresAttunement(true);
+        i.setAttunementNote("by a spellcaster");
+        return i;
+    }
+
+    @Test
+    void curatedShopView_carriesACustomLinesOwnRarityAndAttunement() {
+        SessionShop curatedSession = new SessionShop();
+        curatedSession.setId(10L);
+        curatedSession.setSessionId(1L);
+        curatedSession.setShopId(50L);
+        when(sessionRepository.findById(1L)).thenReturn(Optional.of(session));
+        when(shopRepository.findBySessionId(1L)).thenReturn(Optional.of(curatedSession));
+        when(attendeeRepository.findBySessionShopId(10L)).thenReturn(List.of());
+        when(curatedShopRepository.findById(50L)).thenReturn(Optional.of(curatedShop()));
+        when(curatedItemRepository.findByShopId(50L)).thenReturn(List.of(starCloak(), flametongue()));
+
+        ShopView view = shopService.getActiveShopForUser(1L, dmId);
+
+        assertThat(view.items()).extracting(ShopItemView::name).containsExactly("Cloak of Stars", "Flametongue");
+        ShopItemView magic = view.items().get(0);
+        assertThat(magic.custom()).isTrue();
+        assertThat(magic.rarity()).isEqualTo("VERY_RARE");
+        assertThat(magic.requiresAttunement()).isTrue();
+        assertThat(magic.attunementNote()).isEqualTo("by a spellcaster");
+        ShopItemView mundane = view.items().get(1);
+        assertThat(mundane.rarity()).isNull();
+        assertThat(mundane.requiresAttunement()).isFalse();
+        assertThat(mundane.attunementNote()).isNull();
+    }
+
+    @Test
+    void purchase_ofACustomMagicLine_stampsItsRarityAndAttunement_andAttunesNobody() {
+        stubCuratedShopWithAttendee();
+        when(curatedItemRepository.findById(6L)).thenReturn(Optional.of(starCloak()));
+        PC pc = pcOwnedBy(playerId, "{\"gp\":9000}", null);
+        when(pcRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(pc));
+        when(pcRepository.save(any(PC.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        shopService.purchase(1L, 7L, null, 6L, 1, playerId);
+
+        assertThat(pc.getInventory()).isEqualTo("[{\"name\":\"Cloak of Stars\",\"category\":\"gear\","
+                + "\"qty\":1,\"unitCostCp\":900000,\"bulk\":1,\"notes\":\"Six stars shine on its hem.\","
+                + "\"rarity\":\"VERY_RARE\",\"requiresAttunement\":true,"
+                + "\"attunementNote\":\"by a spellcaster\"}]");
+    }
+
+    @Test
+    void purchase_ofAMundaneCustomLine_writesExactlyTheKeysItAlwaysDid() {
+        stubCuratedShopWithAttendee();
+        when(curatedItemRepository.findById(2L)).thenReturn(Optional.of(flametongue()));
+        PC pc = pcOwnedBy(playerId, "{\"gp\":6000}", null);
+        when(pcRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(pc));
+        when(pcRepository.save(any(PC.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        shopService.purchase(1L, 7L, null, 2L, 1, playerId);
+
+        assertThat(pc.getInventory()).isEqualTo("[{\"name\":\"Flametongue\",\"category\":\"weapon\","
+                + "\"qty\":1,\"unitCostCp\":500000,\"weight\":3,\"bulk\":4,"
+                + "\"damage\":\"1d8 slashing + 2d6 fire\","
+                + "\"notes\":\"Requires attunement. Ignites on command.\"}]");
+    }
+
+    @Test
+    void purchase_ofACustomLine_doesNotStackOntoAHeldLineOfAnotherRarity() {
+        stubCuratedShopWithAttendee();
+        when(curatedItemRepository.findById(6L)).thenReturn(Optional.of(starCloak()));
+        // the same cloak in every stat, but held as a merely RARE one
+        PC pc = pcOwnedBy(playerId, "{\"gp\":9000}", "[{\"name\":\"Cloak of Stars\",\"category\":\"gear\","
+                + "\"qty\":1,\"unitCostCp\":900000,\"bulk\":1,\"notes\":\"Six stars shine on its hem.\","
+                + "\"rarity\":\"RARE\",\"requiresAttunement\":true,"
+                + "\"attunementNote\":\"by a spellcaster\"}]");
+        when(pcRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(pc));
+        when(pcRepository.save(any(PC.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PurchaseResult result = shopService.purchase(1L, 7L, null, 6L, 1, playerId);
+
+        assertThat(result.inventory()).hasSize(2);
+        assertThat(result.inventory()).extracting(line -> line.get("rarity")).containsExactly("RARE", "VERY_RARE");
+    }
+
+    @Test
+    void purchase_throws400_forACustomArtifactLine() {
+        stubCuratedShopWithAttendee();
+        ShopItem relic = customLine(8L, "Crown of Ages", 100L);
+        relic.setRarity("ARTIFACT");
+        when(curatedItemRepository.findById(8L)).thenReturn(Optional.of(relic));
+
+        assertThatThrownBy(() -> shopService.purchase(1L, 7L, null, 8L, 1, playerId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> {
+                    assertThat(status(e)).isEqualTo(400);
+                    assertThat(((ResponseStatusException) e).getReason())
+                            .isEqualTo("Artifacts have no price and cannot be sold in a shop");
+                });
+        verify(pcRepository, never()).findByIdForUpdate(any());
+    }
+
+    private static final String ATTUNED_CHARMS = "[{\"name\":\"Torch\",\"qty\":1},"
+            + "{\"name\":\"Charm of Stars\",\"qty\":3,\"unitCostCp\":1000,\"rarity\":\"UNCOMMON\","
+            + "\"requiresAttunement\":true,\"attuned\":true}]";
+
+    @Test
+    void sell_partOfAnAttunedStack_leavesTheRestAttuned() {
+        stubActiveShopWithAttendee();
+        PC pc = pcOwnedBy(playerId, "{\"gp\":1}", ATTUNED_CHARMS);
+        when(pcRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(pc));
+        when(pcRepository.save(any(PC.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SellResult result = shopService.sell(1L, 7L, 1, 2, playerId);
+
+        assertThat(result.inventory()).hasSize(2);
+        assertThat(result.inventory().get(1))
+                .containsEntry("name", "Charm of Stars")
+                .containsEntry("qty", 1)
+                .containsEntry("requiresAttunement", true)
+                .containsEntry("attuned", true);
+    }
+
+    @Test
+    void sell_theWholeAttunedStack_removesTheLine_andItsAttunementWithIt() {
+        stubActiveShopWithAttendee();
+        PC pc = pcOwnedBy(playerId, "{\"gp\":1}", ATTUNED_CHARMS);
+        when(pcRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(pc));
+        when(pcRepository.save(any(PC.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SellResult result = shopService.sell(1L, 7L, 1, null, playerId);
+
+        assertThat(result.inventory()).hasSize(1);
+        assertThat(pc.getInventory()).isEqualTo("[{\"name\":\"Torch\",\"qty\":1}]");
+        assertThat(AttunementRules.attunedCount(result.inventory())).isZero();
+    }
+
     // --- helpers ---
 
     private Shop curatedShop() {
