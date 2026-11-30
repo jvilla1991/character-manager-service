@@ -104,6 +104,7 @@ final class LootLines {
         to.setBulk(from.getBulk());
         to.setDamage(from.getDamage());
         to.setArmorClass(from.getArmorClass());
+        MagicItemRules.copy(from, to);
     }
 
     /**
@@ -134,6 +135,7 @@ final class LootLines {
             }
             validateAttributes(hasKey, line.category(), line.valueGp(),
                     line.weight(), line.bulk(), line.damage(), line.armorClass());
+            MagicItemRules.validate(hasKey, line.rarity(), line.requiresAttunement(), line.attunementNote());
         }
         return lines.stream()
                 .map(ImportLootRequest.Item::key)

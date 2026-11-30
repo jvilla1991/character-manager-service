@@ -3,6 +3,8 @@ package com.moo.charactermanagerservice.controllers;
 import com.moo.charactermanagerservice.dto.LevelUpPreview;
 import com.moo.charactermanagerservice.dto.LevelUpRequest;
 import com.moo.charactermanagerservice.dto.RestoreSpellSlotsRequest;
+import com.moo.charactermanagerservice.dto.AttunementResult;
+import com.moo.charactermanagerservice.dto.SetAttunementRequest;
 import com.moo.charactermanagerservice.dto.SetPetRequest;
 import com.moo.charactermanagerservice.dto.SpellSlotResult;
 import com.moo.charactermanagerservice.dto.SpendSpellSlotRequest;
@@ -395,6 +397,32 @@ class PCControllerTest {
         assertThat(pcController.setPetFamily(1L, new SetPetRequest(null), auth).getStatusCode())
                 .isEqualTo(HttpStatus.OK);
         verify(pcService).setPetFamily(1L, null, ownerId);
+    }
+
+    // --- PUT /{id}/inventory/{index}/attunement ---
+
+    @Test
+    void setAttunement_returns200_withTheInventory_andPassesTheIndexAndBody() {
+        SetAttunementRequest body = new SetAttunementRequest(true, "Cloak of Stars");
+        AttunementResult result = new AttunementResult(List.of(Map.of("name", "Cloak of Stars", "attuned", true)));
+        when(pcService.setAttunement(1L, 2, body, ownerId)).thenReturn(result);
+
+        ResponseEntity<AttunementResult> response = pcController.setAttunement(1L, 2, body, auth);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isSameAs(result);
+    }
+
+    @Test
+    void setAttunement_letsARefusalThrough() {
+        SetAttunementRequest body = new SetAttunementRequest(true, "Helm");
+        when(pcService.setAttunement(1L, 3, body, ownerId)).thenThrow(new ResponseStatusException(
+                HttpStatus.CONFLICT, "Already attuned to 3 items. End one attunement first."));
+
+        assertThatThrownBy(() -> pcController.setAttunement(1L, 3, body, auth))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode())
+                        .isEqualTo(HttpStatus.CONFLICT));
     }
 
     // --- PUT /{id}/subclass-choices ---

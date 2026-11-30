@@ -10,10 +10,21 @@ import java.util.List;
  * two; {@code qty} defaults to 1. The attribute fields mirror
  * {@link AddLootItemRequest} and are valid on custom lines only. Unknown
  * catalog keys fail the whole import with a 400 listing them; legacy payloads
- * (key/name/notes/qty only) import unchanged.
+ * (key/name/notes/qty only) import unchanged. A custom line may carry
+ * {@code rarity}, {@code requiresAttunement} and {@code attunementNote}, as in
+ * {@link AddLootItemRequest}.
  */
 public record ImportLootRequest(Double coinGp, List<Item> items) {
     public record Item(String key, String name, String notes, Integer qty,
                        String category, Double valueGp, Double weight,
-                       String damage, String armorClass, Double bulk) {}
+                       String damage, String armorClass, Double bulk,
+                       String rarity, Boolean requiresAttunement, String attunementNote) {
+        /** A line that is no magic item. */
+        public Item(String key, String name, String notes, Integer qty,
+                    String category, Double valueGp, Double weight,
+                    String damage, String armorClass, Double bulk) {
+            this(key, name, notes, qty, category, valueGp, weight, damage, armorClass, bulk,
+                    null, null, null);
+        }
+    }
 }

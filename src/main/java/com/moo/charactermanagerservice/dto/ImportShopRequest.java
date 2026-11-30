@@ -13,13 +13,22 @@ public record ImportShopRequest(String name, String settlement, List<Item> items
     /**
      * One pasted line: a catalog item ({@code key}, optional {@code priceGp}
      * override) or a custom item ({@code name}, a required {@code priceGp}, and
-     * its own stats) — exactly one of the two.
+     * its own stats) — exactly one of the two. A custom item may carry
+     * {@code rarity}, {@code requiresAttunement} and {@code attunementNote}, as
+     * in {@link AddShopItemRequest}.
      */
     public record Item(String key, Double priceGp, String name, String notes, String category,
-                       Double weight, Double bulk, String damage, String armorClass) {
+                       Double weight, Double bulk, String damage, String armorClass,
+                       String rarity, Boolean requiresAttunement, String attunementNote) {
         /** A catalog line. */
         public Item(String key, Double priceGp) {
             this(key, priceGp, null, null, null, null, null, null, null);
+        }
+
+        /** A line that is no magic item. */
+        public Item(String key, Double priceGp, String name, String notes, String category,
+                    Double weight, Double bulk, String damage, String armorClass) {
+            this(key, priceGp, name, notes, category, weight, bulk, damage, armorClass, null, null, null);
         }
     }
 }

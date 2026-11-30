@@ -280,7 +280,7 @@ public class ShopService {
         }
         // An artifact has no price and is never sold. No shop line can hold one
         // (CuratedShopService refuses it), so this only stops a line that slipped in.
-        if (item != null && MagicItemRules.isArtifact(item.getRarity())) {
+        if (MagicItemRules.isArtifact(item != null ? item.getRarity() : customLine.getRarity())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ARTIFACT_NOT_SOLD);
         }
         long totalCostCp = unitCostCp * qty;
@@ -313,7 +313,8 @@ public class ShopService {
             InventoryEntries.addCustomItem(inventory, InventoryEntries.newCustomEntry(
                     customLine.getCustomName(), customLine.getCategory(), qty, unitCostCp,
                     customLine.getWeight(), customLine.getBulk(), customLine.getDamage(),
-                    customLine.getArmorClass(), customLine.getCustomNotes()));
+                    customLine.getArmorClass(), customLine.getCustomNotes(), customLine.getRarity(),
+                    customLine.isRequiresAttunement(), customLine.getAttunementNote()));
             boughtName = customLine.getCustomName();
         }
 
@@ -507,7 +508,8 @@ public class ShopService {
                     if (line.isCustom()) {
                         return new ShopItemView(null, line.getCustomName(), ShopLines.categoryCode(line),
                                 ShopLines.priceCp(line), line.getWeight(), ShopLines.details(line),
-                                null, line.getId(), true, null, false, null);
+                                null, line.getId(), true, line.getRarity(), line.isRequiresAttunement(),
+                                MagicItemRules.attunementNote(line));
                     }
                     SrdItem c = catalog.get(line.getCatalogItemKey());
                     if (c == null) return null; // catalog item vanished — skip

@@ -8,9 +8,11 @@ import java.math.BigDecimal;
  * stat'd as a granted one. Implemented by both the curated line
  * ({@link CuratedLootItem}) and its session pool copy ({@link SessionLootItem});
  * all fields are null for catalog lines (the catalog is authoritative there)
- * and for legacy rows created before the columns existed.
+ * and for legacy rows created before the columns existed. The rarity and
+ * attunement of a custom line ({@link MagicItemFields}, V69) ride along the
+ * same way.
  */
-public interface LootLineAttributes {
+public interface LootLineAttributes extends MagicItemFields {
 
     String getCategory();          // weapon | armor | material-component | gear | transport
     Long getUnitCostCp();          // value in copper (authored in gold)

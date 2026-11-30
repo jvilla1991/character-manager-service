@@ -249,6 +249,8 @@ public class LootService {
         String key = LootLines.normalizeKey(request.catalogItemKey());
         LootLines.validateAttributes(key != null, request.category(), request.valueGp(),
                 request.weight(), request.bulk(), request.damage(), request.armorClass());
+        MagicItemRules.validate(key != null, request.rarity(), request.requiresAttunement(),
+                request.attunementNote());
         if (key != null && srdItemRepository.findByItemKey(key).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Item not found: " + key);
         }
@@ -265,6 +267,7 @@ public class LootService {
         item.setQtyRemaining(amount);
         LootLines.applyAttributes(item, request.category(), request.valueGp(),
                 request.weight(), request.bulk(), request.damage(), request.armorClass());
+        MagicItemRules.apply(item, request.rarity(), request.requiresAttunement(), request.attunementNote());
         lootItemRepository.save(item);
         reopenSplitIfVoting(pool);
 
@@ -703,7 +706,8 @@ public class LootService {
                 } else {
                     inventory.add(InventoryEntries.newCustomEntry(line.getCustomName(), line.getCategory(),
                             share.getQty(), line.getUnitCostCp(), line.getWeight(), line.getBulk(),
-                            line.getDamage(), line.getArmorClass(), line.getCustomNotes()));
+                            line.getDamage(), line.getArmorClass(), line.getCustomNotes(),
+                            line.getRarity(), line.isRequiresAttunement(), line.getAttunementNote()));
                     name = line.getCustomName();
                 }
                 received.add(share.getQty() > 1 ? name + " ×" + share.getQty() : name);
@@ -784,7 +788,8 @@ public class LootService {
                                 line.getCustomNotes(), line.getCategory(), line.getUnitCostCp(),
                                 line.getWeight(), line.getDamage(), line.getArmorClass(),
                                 line.getQty(), inPile, line.getUnitCostCp(), line.getBulk(),
-                                null, false, null);
+                                line.getRarity(), line.isRequiresAttunement(),
+                                MagicItemRules.attunementNote(line));
                     }
                     SrdItem c = catalog.get(line.getCatalogItemKey());
                     if (c == null) return null; // catalog item vanished — skip defensively
@@ -848,6 +853,7 @@ public class LootService {
         item.setQtyRemaining(amount);
         LootLines.applyAttributes(item, line.category(), line.valueGp(),
                 line.weight(), line.bulk(), line.damage(), line.armorClass());
+        MagicItemRules.apply(item, line.rarity(), line.requiresAttunement(), line.attunementNote());
         return item;
     }
 

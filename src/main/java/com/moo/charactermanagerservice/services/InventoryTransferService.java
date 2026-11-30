@@ -71,6 +71,8 @@ public class InventoryTransferService {
         if ("dropped".equals(original.get("status"))) throw error(HttpStatus.CONFLICT, "Dropped items cannot be given");
         Map<String, Object> gift = new LinkedHashMap<>(original);
         gift.put("equipped", false);
+        // Attunement is the giver's bond with the item: the copy that changes hands never carries it.
+        AttunementRules.clear(gift);
         if (player) {
             if (source.getCampaignId() == null || !source.getCampaignId().equals(target.getCampaignId())) {
                 throw error(HttpStatus.FORBIDDEN, "Choose a character in your campaign");

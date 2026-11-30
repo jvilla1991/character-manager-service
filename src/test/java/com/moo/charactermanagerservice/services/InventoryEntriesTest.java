@@ -99,6 +99,52 @@ class InventoryEntriesTest {
         assertThat(inventory.get(0)).containsEntry("qty", 2).containsEntry("attuned", true);
     }
 
+    // --- custom items ---
+
+    @Test
+    void aMundaneCustomItem_becomesExactlyTheLineItAlwaysDid() {
+        Map<String, Object> line = InventoryEntries.newCustomEntry("Flametongue", "weapon", 1, 500000L,
+                new BigDecimal("3"), new BigDecimal("4"), " 1d8 slashing ", null, " Ignites. ",
+                null, false, null);
+
+        assertThat(json.writeObject(line)).isEqualTo("{\"name\":\"Flametongue\",\"category\":\"weapon\","
+                + "\"qty\":1,\"unitCostCp\":500000,\"weight\":3,\"bulk\":4,"
+                + "\"damage\":\"1d8 slashing\",\"notes\":\"Ignites.\"}");
+    }
+
+    @Test
+    void aCustomMagicItem_carriesItsRarityAndAttunement_afterItsStats() {
+        Map<String, Object> line = InventoryEntries.newCustomEntry("Cloak of Stars", null, 1, null,
+                null, null, null, null, "Six stars.", "VERY_RARE", true, "by a spellcaster");
+
+        assertThat(json.writeObject(line)).isEqualTo("{\"name\":\"Cloak of Stars\",\"category\":\"gear\","
+                + "\"qty\":1,\"bulk\":1,\"notes\":\"Six stars.\",\"rarity\":\"VERY_RARE\","
+                + "\"requiresAttunement\":true,\"attunementNote\":\"by a spellcaster\"}");
+    }
+
+    @Test
+    void aBoughtCustomItem_stacksOnlyOntoALineOfTheSameRarityAndAttunement() {
+        var inventory = json.parse("[{\"name\":\"Charm\",\"category\":\"gear\",\"qty\":1,\"bulk\":1,"
+                + "\"rarity\":\"COMMON\"}]");
+
+        // same name and stats, another rarity: its own line
+        InventoryEntries.addCustomItem(inventory, InventoryEntries.newCustomEntry(
+                "Charm", "gear", 1, null, null, null, null, null, null, "RARE", false, null));
+        // same rarity, but this one must be attuned: its own line
+        InventoryEntries.addCustomItem(inventory, InventoryEntries.newCustomEntry(
+                "Charm", "gear", 1, null, null, null, null, null, null, "COMMON", true, null));
+        // no rarity at all: its own line
+        InventoryEntries.addCustomItem(inventory, InventoryEntries.newCustomEntry(
+                "Charm", "gear", 1, null, null, null, null, null, null, null, false, null));
+        assertThat(inventory).hasSize(4);
+
+        // the very same item: stacked
+        InventoryEntries.addCustomItem(inventory, InventoryEntries.newCustomEntry(
+                "Charm", "gear", 2, null, null, null, null, null, null, "COMMON", false, null));
+        assertThat(inventory).hasSize(4);
+        assertThat(inventory.get(0)).containsEntry("qty", 3).containsEntry("rarity", "COMMON");
+    }
+
     private static SrdItem item(String key, String name, String category) {
         SrdItem item = new SrdItem();
         item.setItemKey(key);

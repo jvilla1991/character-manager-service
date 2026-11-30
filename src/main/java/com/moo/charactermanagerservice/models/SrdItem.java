@@ -19,7 +19,7 @@ import java.math.BigDecimal;
 @JsonIgnoreProperties(ignoreUnknown = true)
 @Entity
 @Table(name = "srd_item")
-public class SrdItem implements Serializable {
+public class SrdItem implements Serializable, MagicItemFields {
 
     public SrdItem() {}
 
@@ -51,8 +51,8 @@ public class SrdItem implements Serializable {
     public void setWeight(BigDecimal weight) { this.weight = weight; }
     public void setBulk(BigDecimal bulk) { this.bulk = bulk; }
     public void setSource(String source) { this.source = source; }
-    public void setRarity(String rarity) { this.rarity = rarity; }
-    public void setRequiresAttunement(boolean requiresAttunement) { this.requiresAttunement = requiresAttunement; }
-    public void setAttunementNote(String attunementNote) { this.attunementNote = attunementNote; }
+    @Override public void setRarity(String rarity) { this.rarity = rarity; }
+    @Override public void setRequiresAttunement(boolean requiresAttunement) { this.requiresAttunement = requiresAttunement; }
+    @Override public void setAttunementNote(String attunementNote) { this.attunementNote = attunementNote; }
     public void setDetails(String details) { this.details = details; }
 }
