@@ -13,7 +13,8 @@ import java.util.Map;
  * {@code category} is the catalog-style code (WEAPON, TREASURE, …).
  *
  * <p>{@code rarity} (null = mundane), {@code requiresAttunement} and
- * {@code attunementNote} are the magic-item fields of the catalog entry.
+ * {@code attunementNote} are the magic-item fields: the catalog entry's on a
+ * catalog line, the DM's own on a custom line.
  */
 public record CuratedShopItemView(
         Long id,

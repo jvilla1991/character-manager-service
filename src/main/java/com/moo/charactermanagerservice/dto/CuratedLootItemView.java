@@ -10,7 +10,8 @@ import java.math.BigDecimal;
  * catalog lines take their stats from the catalog at claim time.
  *
  * <p>{@code rarity} (null = mundane), {@code requiresAttunement} and
- * {@code attunementNote} are the magic-item fields of the catalog entry.
+ * {@code attunementNote} are the magic-item fields: the catalog entry's on a
+ * catalog line, the DM's own on a custom line.
  */
 public record CuratedLootItemView(
         Long id,

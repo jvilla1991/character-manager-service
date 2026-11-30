@@ -42,6 +42,11 @@ public class CuratedLootItem implements Serializable, LootLineAttributes {
     private String damage;
     private String armorClass;
 
+    // Magic-item fields of a custom line (V69); unset on a catalog line.
+    private String rarity;              // COMMON .. ARTIFACT; null = mundane
+    private boolean requiresAttunement;
+    private String attunementNote;      // who may attune; shown, never enforced
+
     @Column(name = "created_at")
     private Instant createdAt;
 
@@ -62,4 +67,7 @@ public class CuratedLootItem implements Serializable, LootLineAttributes {
     @Override public void setBulk(BigDecimal bulk) { this.bulk = bulk; }
     @Override public void setDamage(String damage) { this.damage = damage; }
     @Override public void setArmorClass(String armorClass) { this.armorClass = armorClass; }
+    @Override public void setRarity(String rarity) { this.rarity = rarity; }
+    @Override public void setRequiresAttunement(boolean requiresAttunement) { this.requiresAttunement = requiresAttunement; }
+    @Override public void setAttunementNote(String attunementNote) { this.attunementNote = attunementNote; }
 }

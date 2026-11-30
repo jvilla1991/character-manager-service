@@ -28,7 +28,7 @@ import java.time.Instant;
 @JsonIgnoreProperties(ignoreUnknown = true)
 @Entity
 @Table(name = "shop_item")
-public class ShopItem implements Serializable {
+public class ShopItem implements Serializable, MagicItemFields {
 
     public ShopItem() {}
 
@@ -49,6 +49,11 @@ public class ShopItem implements Serializable {
     private String damage;         // weapons, e.g. "1d8 slashing"
     private String armorClass;     // armor, e.g. "14 + Dex modifier (max 2)"
 
+    // Magic-item fields of a custom line (V69); unset on a catalog line.
+    private String rarity;              // COMMON .. LEGENDARY; null = mundane (an artifact is never sold)
+    private boolean requiresAttunement;
+    private String attunementNote;      // who may attune; shown, never enforced
+
     @Column(name = "created_at")
     private Instant createdAt;
 
@@ -68,6 +73,9 @@ public class ShopItem implements Serializable {
     public void setBulk(BigDecimal bulk) { this.bulk = bulk; }
     public void setDamage(String damage) { this.damage = damage; }
     public void setArmorClass(String armorClass) { this.armorClass = armorClass; }
+    @Override public void setRarity(String rarity) { this.rarity = rarity; }
+    @Override public void setRequiresAttunement(boolean requiresAttunement) { this.requiresAttunement = requiresAttunement; }
+    @Override public void setAttunementNote(String attunementNote) { this.attunementNote = attunementNote; }
 
     /** True for a line the DM wrote out; false for a catalog reference. */
     public boolean isCustom() { return catalogItemKey == null; }

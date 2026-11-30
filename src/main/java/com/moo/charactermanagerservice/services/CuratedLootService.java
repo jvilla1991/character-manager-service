@@ -110,6 +110,8 @@ public class CuratedLootService {
         String key = LootLines.normalizeKey(request.catalogItemKey());
         LootLines.validateAttributes(key != null, request.category(), request.valueGp(),
                 request.weight(), request.bulk(), request.damage(), request.armorClass());
+        MagicItemRules.validate(key != null, request.rarity(), request.requiresAttunement(),
+                request.attunementNote());
         if (key != null && srdItemRepository.findByItemKey(key).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Item not found: " + key);
         }
@@ -124,6 +126,7 @@ public class CuratedLootService {
         item.setQty(request.qty() == null ? 1 : request.qty());
         LootLines.applyAttributes(item, request.category(), request.valueGp(),
                 request.weight(), request.bulk(), request.damage(), request.armorClass());
+        MagicItemRules.apply(item, request.rarity(), request.requiresAttunement(), request.attunementNote());
         lootItemRepository.save(item);
 
         touch(loot);
@@ -204,6 +207,7 @@ public class CuratedLootService {
             item.setQty(line.qty() == null ? 1 : line.qty());
             LootLines.applyAttributes(item, line.category(), line.valueGp(),
                     line.weight(), line.bulk(), line.damage(), line.armorClass());
+            MagicItemRules.apply(item, line.rarity(), line.requiresAttunement(), line.attunementNote());
             return item;
         }).toList();
         lootItemRepository.saveAll(toAdd);
@@ -233,7 +237,8 @@ public class CuratedLootService {
                         return new CuratedLootItemView(line.getId(), null, line.getCustomName(),
                                 true, line.getCustomNotes(), line.getCategory(), line.getUnitCostCp(),
                                 line.getWeight(), line.getDamage(), line.getArmorClass(), line.getQty(),
-                                line.getBulk(), null, false, null);
+                                line.getBulk(), line.getRarity(), line.isRequiresAttunement(),
+                                MagicItemRules.attunementNote(line));
                     }
                     SrdItem c = catalog.get(line.getCatalogItemKey());
                     if (c == null) return null; // catalog item vanished — skip defensively

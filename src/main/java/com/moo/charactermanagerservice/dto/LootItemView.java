@@ -12,7 +12,8 @@ import java.math.BigDecimal;
  * price, or the custom line's value); null when unknown.
  *
  * <p>{@code rarity} (null = mundane), {@code requiresAttunement} and
- * {@code attunementNote} are the magic-item fields of the catalog entry.
+ * {@code attunementNote} are the magic-item fields: the catalog entry's on a
+ * catalog line, the DM's own on a custom line.
  */
 public record LootItemView(
         Long id,

@@ -137,6 +137,12 @@ public class CuratedShopService {
         // The stat fields belong to custom lines only; a price is fine on both.
         LootLines.validateAttributes(key != null, request.category(), null,
                 request.weight(), request.bulk(), request.damage(), request.armorClass());
+        MagicItemRules.validate(key != null, request.rarity(), request.requiresAttunement(),
+                request.attunementNote());
+        // A custom artifact is refused like a catalog one: an artifact is never sold.
+        if (key == null && MagicItemRules.isArtifact(MagicItemRules.canonicalRarity(request.rarity()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ShopService.ARTIFACT_NOT_SOLD);
+        }
 
         ShopItem item = new ShopItem();
         item.setShopId(shopId);
@@ -158,6 +164,7 @@ public class CuratedShopService {
             ShopLines.applyCustom(item, request.customName(), request.customNotes(), request.category(),
                     request.priceCp() == null ? 0L : request.priceCp(),
                     request.weight(), request.bulk(), request.damage(), request.armorClass());
+            MagicItemRules.apply(item, request.rarity(), request.requiresAttunement(), request.attunementNote());
         }
         shopItemRepository.save(item);
 
@@ -234,6 +241,11 @@ public class CuratedShopService {
             }
             LootLines.validateAttributes(hasKey, line.category(), null,
                     line.weight(), line.bulk(), line.damage(), line.armorClass());
+            MagicItemRules.validate(hasKey, line.rarity(), line.requiresAttunement(), line.attunementNote());
+            if (hasName && MagicItemRules.isArtifact(MagicItemRules.canonicalRarity(line.rarity()))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        ShopService.ARTIFACT_NOT_SOLD + ": " + line.name().trim());
+            }
         }
         List<String> allKeys = lines.stream()
                 .map(ImportShopRequest.Item::key)
@@ -279,6 +291,7 @@ public class CuratedShopService {
             } else {
                 ShopLines.applyCustom(item, line.name(), line.notes(), line.category(), priceCp,
                         line.weight(), line.bulk(), line.damage(), line.armorClass());
+                MagicItemRules.apply(item, line.rarity(), line.requiresAttunement(), line.attunementNote());
             }
             return item;
         }).toList();
@@ -356,7 +369,8 @@ public class CuratedShopService {
         return new CuratedShopItemView(
                 line.getId(), null, line.getCustomName(), ShopLines.categoryCode(line),
                 price, price, line.getWeight(), ShopLines.details(line),
-                true, line.getCustomNotes(), line.getBulk(), null, false, null);
+                true, line.getCustomNotes(), line.getBulk(), line.getRarity(),
+                line.isRequiresAttunement(), MagicItemRules.attunementNote(line));
     }
 
     private Shop requireOwnedShop(Long shopId, UUID dmUserId) {
