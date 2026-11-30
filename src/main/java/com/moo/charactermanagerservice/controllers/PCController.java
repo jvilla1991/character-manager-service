@@ -1,11 +1,13 @@
 package com.moo.charactermanagerservice.controllers;
 
 import com.moo.charactermanagerservice.dto.AddPcNoteRequest;
+import com.moo.charactermanagerservice.dto.AttunementResult;
 import com.moo.charactermanagerservice.dto.LevelGrantRequest;
 import com.moo.charactermanagerservice.dto.LevelUpPreview;
 import com.moo.charactermanagerservice.dto.LevelUpRequest;
 import com.moo.charactermanagerservice.dto.MysticFocusRequest;
 import com.moo.charactermanagerservice.dto.RestoreSpellSlotsRequest;
+import com.moo.charactermanagerservice.dto.SetAttunementRequest;
 import com.moo.charactermanagerservice.dto.SetInspirationRequest;
 import com.moo.charactermanagerservice.dto.SetPetRequest;
 import com.moo.charactermanagerservice.dto.SpellSlotResult;
@@ -193,6 +195,25 @@ public class PCController {
                                                  Authentication authentication) {
         User user = (User) authentication.getPrincipal();
         return ResponseEntity.ok(pcService.setSubclassChoices(id, choices, user.getUuid()));
+    }
+
+    /**
+     * Attune the character to the item at position {@code index} of its inventory, or end that
+     * attunement: {@code {"attuned": true, "name": "Cloak of Stars"}}. {@code name} is the
+     * line's name as the client sees it. Returns the whole updated inventory,
+     * {@code {"inventory": [...]}}. The owner or the campaign's DM.
+     *
+     * <p>409 when the inventory changed (no such position, or another name there), for a
+     * dropped item, and for a fourth attunement; 400 for an item that does not require
+     * attunement or a body without {@code attuned}. Ending an attunement is always allowed.
+     */
+    @PutMapping("/{id}/inventory/{index}/attunement")
+    public ResponseEntity<AttunementResult> setAttunement(@PathVariable Long id,
+                                                          @PathVariable Integer index,
+                                                          @RequestBody(required = false) SetAttunementRequest request,
+                                                          Authentication authentication) {
+        User user = (User) authentication.getPrincipal();
+        return ResponseEntity.ok(pcService.setAttunement(id, index, request, user.getUuid()));
     }
 
     /**

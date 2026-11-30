@@ -741,6 +741,190 @@ class LootServiceTest {
                 .satisfies(e -> assertThat(status(e)).isEqualTo(403));
     }
 
+    // --- magic items: rarity and attunement ---
+
+    private static SrdItem sunBlade() {
+        SrdItem item = new SrdItem();
+        item.setId(40L);
+        item.setItemKey("au-sun-blade");
+        item.setName("Sun Blade");
+        item.setCategory("WEAPON");
+        item.setCostCp(500000L);
+        item.setRarity("RARE");
+        item.setRequiresAttunement(true);
+        item.setAttunementNote("by a paladin");
+        item.setDetails("{\"damage\":\"1d8 radiant\"}");
+        return item;
+    }
+
+    @Test
+    void getLoot_carriesRarityAndAttunement_onCatalogLines_notOnCustomOnes() {
+        pool.setDropped(false);
+        when(sessionRepository.findById(1L)).thenReturn(Optional.of(session));
+        when(lootRepository.findBySessionId(1L)).thenReturn(Optional.of(pool));
+        when(lootItemRepository.findBySessionLootIdOrderByIdAsc(20L)).thenReturn(List.of(
+                poolLine(30L, "longsword", null, 1), poolLine(31L, "au-sun-blade", null, 1),
+                poolLine(32L, null, "Goblin Ear", 4)));
+        when(srdItemRepository.findByItemKeyIn(List.of("longsword", "au-sun-blade")))
+                .thenReturn(List.of(longsword(), sunBlade()));
+
+        LootView view = lootService.getLootForUser(1L, dmId);
+
+        assertThat(view.items()).hasSize(3);
+        assertThat(view.items().get(0).rarity()).isNull();
+        assertThat(view.items().get(0).requiresAttunement()).isFalse();
+        assertThat(view.items().get(0).attunementNote()).isNull();
+        assertThat(view.items().get(1).rarity()).isEqualTo("RARE");
+        assertThat(view.items().get(1).requiresAttunement()).isTrue();
+        assertThat(view.items().get(1).attunementNote()).isEqualTo("by a paladin");
+        assertThat(view.items().get(2).rarity()).isNull();
+        assertThat(view.items().get(2).requiresAttunement()).isFalse();
+        assertThat(view.items().get(2).attunementNote()).isNull();
+    }
+
+    @Test
+    void approvedSplit_snapshotsRarityAndAttunement_onALootedMagicItem_andNothingOnAMundaneOne() {
+        pool.setSplitPhase("VOTING");
+        pool.setCoinCpTotal(0L);
+        stubVote(ballots(null, true, true), List.of(itemShare(101L, 30L, 1), itemShare(102L, 31L, 1)),
+                poolLine(30L, "au-sun-blade", null, 1), poolLine(31L, "longsword", null, 1));
+        when(srdItemRepository.findByItemKeyIn(anyList())).thenReturn(List.of(sunBlade(), longsword()));
+        PC thessaly = pc(7L, null);
+        PC brakka = pc(8L, null);
+        when(pcRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(thessaly));
+        when(pcRepository.findByIdForUpdate(8L)).thenReturn(Optional.of(brakka));
+
+        lootService.castVote(1L, true, null, playerId);
+
+        assertThat(thessaly.getInventory()).isEqualTo("[{\"catalogKey\":\"au-sun-blade\",\"name\":\"Sun Blade\","
+                + "\"category\":\"weapon\",\"qty\":1,\"bulk\":1,\"rarity\":\"RARE\","
+                + "\"requiresAttunement\":true,\"attunementNote\":\"by a paladin\",\"damage\":\"1d8 radiant\"}]");
+        assertThat(brakka.getInventory()).isEqualTo("[{\"catalogKey\":\"longsword\",\"name\":\"Longsword\","
+                + "\"category\":\"weapon\",\"qty\":1,\"bulk\":1,"
+                + "\"damage\":\"1d8 slashing\",\"properties\":[\"versatile (1d10)\"]}]");
+    }
+
+    // --- custom magic items ---
+
+    @Test
+    void addItem_customLine_storesRarityAndAttunement() {
+        when(sessionRepository.findById(1L)).thenReturn(Optional.of(session));
+        when(lootRepository.findBySessionId(1L)).thenReturn(Optional.of(pool));
+        when(lootItemRepository.findBySessionLootIdOrderByIdAsc(20L)).thenReturn(List.of());
+
+        lootService.addItem(1L, new AddLootItemRequest(null, "Cloak of Stars", null, 1,
+                null, null, null, null, null, null, "legendary", true, "by a spellcaster"), dmId);
+
+        ArgumentCaptor<SessionLootItem> captor = ArgumentCaptor.forClass(SessionLootItem.class);
+        verify(lootItemRepository).save(captor.capture());
+        assertThat(captor.getValue().getRarity()).isEqualTo("LEGENDARY");
+        assertThat(captor.getValue().isRequiresAttunement()).isTrue();
+        assertThat(captor.getValue().getAttunementNote()).isEqualTo("by a spellcaster");
+    }
+
+    @Test
+    void addItem_throws400_whenACatalogLineCarriesRarityOrAttunement_orTheRarityIsUnknown() {
+        when(sessionRepository.findById(1L)).thenReturn(Optional.of(session));
+        when(lootRepository.findBySessionId(1L)).thenReturn(Optional.of(pool));
+
+        assertThatThrownBy(() -> lootService.addItem(1L, new AddLootItemRequest("longsword", null, null, 1,
+                null, null, null, null, null, null, null, true, null), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        assertThatThrownBy(() -> lootService.addItem(1L, new AddLootItemRequest(null, "Charm", null, 1,
+                null, null, null, null, null, null, "shiny", null, null), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        verify(lootItemRepository, never()).save(any());
+    }
+
+    @Test
+    void openLoot_fromACuratedList_copiesACustomLinesRarityAndAttunement() {
+        stubNewPool();
+        when(curatedLootRepository.findById(5L)).thenReturn(Optional.of(curatedList(dmId, 1L)));
+        CuratedLootItem cloak = curatedLine(null, "Cloak of Stars", null, 1);
+        cloak.setRarity("VERY_RARE");
+        cloak.setRequiresAttunement(true);
+        cloak.setAttunementNote("by a spellcaster");
+        when(curatedLootItemRepository.findByLootIdOrderByIdAsc(5L)).thenReturn(List.of(
+                cloak, curatedLine(null, "Goblin Ear", null, 4)));
+
+        lootService.openLoot(1L, 5L, null, dmId);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<SessionLootItem>> captor = ArgumentCaptor.forClass(List.class);
+        verify(lootItemRepository).saveAll(captor.capture());
+        List<SessionLootItem> copies = captor.getValue();
+        assertThat(copies.get(0).getRarity()).isEqualTo("VERY_RARE");
+        assertThat(copies.get(0).isRequiresAttunement()).isTrue();
+        assertThat(copies.get(0).getAttunementNote()).isEqualTo("by a spellcaster");
+        assertThat(copies.get(1).getRarity()).isNull();
+        assertThat(copies.get(1).isRequiresAttunement()).isFalse();
+        assertThat(copies.get(1).getAttunementNote()).isNull();
+    }
+
+    @Test
+    void openLoot_fromPastedContents_storesACustomLinesRarityAndAttunement() {
+        stubNewPool();
+
+        lootService.openLoot(1L, null, null, new ImportLootRequest(null, List.of(
+                new ImportLootRequest.Item(null, "Crown of Ages", null, 1, null, null, null, null, null, null,
+                        "artifact", true, "by a cleric"))), dmId);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<SessionLootItem>> captor = ArgumentCaptor.forClass(List.class);
+        verify(lootItemRepository).saveAll(captor.capture());
+        assertThat(captor.getValue().get(0).getRarity()).isEqualTo("ARTIFACT");
+        assertThat(captor.getValue().get(0).isRequiresAttunement()).isTrue();
+        assertThat(captor.getValue().get(0).getAttunementNote()).isEqualTo("by a cleric");
+    }
+
+    @Test
+    void getLoot_carriesACustomLinesOwnRarityAndAttunement() {
+        pool.setDropped(false);
+        SessionLootItem cloak = poolLine(32L, null, "Cloak of Stars", 1);
+        cloak.setRarity("VERY_RARE");
+        cloak.setRequiresAttunement(true);
+        cloak.setAttunementNote("by a spellcaster");
+        when(sessionRepository.findById(1L)).thenReturn(Optional.of(session));
+        when(lootRepository.findBySessionId(1L)).thenReturn(Optional.of(pool));
+        when(lootItemRepository.findBySessionLootIdOrderByIdAsc(20L))
+                .thenReturn(List.of(cloak, poolLine(33L, null, "Goblin Ear", 4)));
+
+        LootView view = lootService.getLootForUser(1L, dmId);
+
+        assertThat(view.items().get(0).rarity()).isEqualTo("VERY_RARE");
+        assertThat(view.items().get(0).requiresAttunement()).isTrue();
+        assertThat(view.items().get(0).attunementNote()).isEqualTo("by a spellcaster");
+        assertThat(view.items().get(1).rarity()).isNull();
+        assertThat(view.items().get(1).requiresAttunement()).isFalse();
+        assertThat(view.items().get(1).attunementNote()).isNull();
+    }
+
+    @Test
+    void approvedSplit_stampsACustomMagicItemsRarityAndAttunement_andLeavesAMundaneOneAsItWas() {
+        pool.setSplitPhase("VOTING");
+        pool.setCoinCpTotal(0L);
+        SessionLootItem cloak = poolLine(30L, null, "Cloak of Stars", 1);
+        cloak.setRarity("VERY_RARE");
+        cloak.setRequiresAttunement(true);
+        cloak.setAttunementNote("by a spellcaster");
+        stubVote(ballots(null, true, true), List.of(itemShare(101L, 30L, 1), itemShare(102L, 31L, 2)),
+                cloak, poolLine(31L, null, "Goblin Ear", 2));
+        PC thessaly = pc(7L, null);
+        PC brakka = pc(8L, null);
+        when(pcRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(thessaly));
+        when(pcRepository.findByIdForUpdate(8L)).thenReturn(Optional.of(brakka));
+
+        lootService.castVote(1L, true, null, playerId);
+
+        assertThat(thessaly.getInventory()).isEqualTo("[{\"name\":\"Cloak of Stars\",\"category\":\"gear\","
+                + "\"qty\":1,\"bulk\":1,\"rarity\":\"VERY_RARE\",\"requiresAttunement\":true,"
+                + "\"attunementNote\":\"by a spellcaster\"}]");
+        assertThat(brakka.getInventory())
+                .isEqualTo("[{\"name\":\"Goblin Ear\",\"category\":\"gear\",\"qty\":2,\"bulk\":1}]");
+    }
+
     // --- helpers ---
 
     private final Map<String, SessionLootBallot> ballotsByName = new HashMap<>();

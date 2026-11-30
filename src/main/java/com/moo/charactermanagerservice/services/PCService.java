@@ -1,8 +1,11 @@
 package com.moo.charactermanagerservice.services;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moo.charactermanagerservice.dto.AttunementResult;
 import com.moo.charactermanagerservice.dto.HpMode;
 import com.moo.charactermanagerservice.dto.LevelUpPreview;
 import com.moo.charactermanagerservice.dto.LevelUpRequest;
+import com.moo.charactermanagerservice.dto.SetAttunementRequest;
 import com.moo.charactermanagerservice.dto.SpellSlotResult;
 import com.moo.charactermanagerservice.exceptions.PCNotFoundException;
 import com.moo.charactermanagerservice.models.Campaign;
@@ -34,6 +37,9 @@ import java.util.UUID;
 
 @Service
 public class PCService {
+
+    /** Reads and writes the inventory column for {@link #setAttunement}. */
+    private static final PcJsonColumns JSON = new PcJsonColumns(new ObjectMapper());
 
     private final PCRepository pcRepository;
     private final LevelUpService levelUpService;
@@ -80,6 +86,7 @@ public class PCService {
         pc.setClassResources(ClassResourceState.normalize(pc, null));
         pc.setSubclassChoices(null); // server-owned: only a level-up or the subclass-choices endpoint sets them
         pc.setCoins(CoinPurse.normalizeJson(pc.getCoins()));
+        pc.setInventory(AttunementRules.normalizeJson(pc.getInventory()));
         pc.setStatAdjustments(StatAdjustmentRules.normalizeJson(pc.getStatAdjustments()));
         // After the level and the adjustment lines: both decide how many slots there are.
         pc.setSpellSlots(SpellSlotState.normalize(pc, null, true));
@@ -150,6 +157,9 @@ public class PCService {
         HeroClassRules.validate(pc);
         HeroClassRules.assertOwnerMayChangeSpecialization(existing, pc);
         pc.setCoins(CoinPurse.normalizeJson(pc.getCoins()));
+        // The inventory is the client's to write, but attunement has rules: a dropped
+        // item or one that needs no attunement loses the flag, and a fourth is a 400.
+        pc.setInventory(AttunementRules.normalizeJson(pc.getInventory()));
         PC saved = pcRepository.save(pc);
         logSheetVitals(saved, vitalsBefore, immunitiesBefore, false, userId);
         if (syncVestigeCompanion(saved, hadVestige)) bumpLiveSessionVersion(saved);
@@ -224,6 +234,10 @@ public class PCService {
      * never read. The stored choices are kept and fitted to the class, subclass and level being
      * saved — a key the character no longer has is dropped, so changing the subclass clears them
      * (see {@link SubclassChoiceRules#keep}).
+     *
+     * <p>The inventory is not handled here either: it is the client's to write, DM grants
+     * included. The callers only fit its {@code attuned} flags to the attunement rules
+     * ({@link AttunementRules#normalizeJson}), which leaves an inventory without them untouched.
      */
     private void preserveServerOwnedColumns(PC incoming, PC existing) {
         if (Objects.equals(incoming.getSpecies(), existing.getSpecies())) {
@@ -316,6 +330,8 @@ public class PCService {
                 incoming.getConditionImmunities(), incoming.getConditions()));
         HeroClassRules.validate(incoming);
         incoming.setCoins(CoinPurse.normalizeJson(incoming.getCoins()));
+        // The same attunement rules as an owner's save: a DM grant is written into this JSON.
+        incoming.setInventory(AttunementRules.normalizeJson(incoming.getInventory()));
         incoming.setStatAdjustments(StatAdjustmentRules.normalizeJson(incoming.getStatAdjustments()));
         // After the lines: a slot bonus line added in this same save already counts. The
         // DM may set the used count (hand slots back); the maximum is still worked out.
@@ -616,6 +632,37 @@ public class PCService {
         syncVestigeCompanion(saved, false); // the choices change, the subclass does not
         bumpLiveSessionVersion(saved);
         return saved;
+    }
+
+    // --- Attunement (magic items) ----------------------------------------------
+
+    /**
+     * Attune the character to the inventory line at {@code index}, or end that attunement. The
+     * rules, their 400s and 409s are {@link AttunementRules#setAttuned}'s: the line must still be
+     * the one the caller named, must require attunement and not be dropped, and a character holds
+     * at most three attunements. Ending one is always allowed.
+     *
+     * <p>Who may: the owner, and the DM of the PC's campaign. Anyone else gets a 403, as on the
+     * other PC endpoints. The row is locked like a purchase: the inventory is read-modify-write.
+     * A call that changes nothing (already attuned, or nothing to end) saves nothing.
+     *
+     * @return the whole inventory as it now stands
+     */
+    @Transactional
+    public AttunementResult setAttunement(Long id, Integer index, SetAttunementRequest request, UUID userId) {
+        PC pc = findPCByIdForUpdate(id);
+        if (!userId.equals(pc.getUserId())) {
+            assertCampaignDm(pc, userId); // not the owner -> must be the campaign's DM
+        }
+        if (request == null || request.attuned() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "attuned is required");
+        }
+        List<Map<String, Object>> inventory = JSON.parse(pc.getInventory());
+        if (AttunementRules.setAttuned(inventory, index, request.name(), request.attuned())) {
+            pc.setInventory(JSON.write(inventory));
+            pcRepository.save(pc);
+        }
+        return new AttunementResult(inventory);
     }
 
     // --- Vestige companion (server-owned follower) ------------------------------

@@ -397,6 +397,122 @@ class CuratedLootServiceTest {
         verify(lootItemRepository, never()).save(any());
     }
 
+    // --- magic items: rarity and attunement ---
+
+    @Test
+    void getLoot_carriesRarityAndAttunement_onCatalogLines_notOnCustomOnes() {
+        SrdItem cloak = new SrdItem();
+        cloak.setItemKey("au-cloak-of-stars");
+        cloak.setName("Cloak of Stars");
+        cloak.setCategory("GEAR");
+        cloak.setCostCp(0L);
+        cloak.setRarity("ARTIFACT"); // an artifact is fine as loot
+        cloak.setRequiresAttunement(true);
+        cloak.setAttunementNote("by a spellcaster");
+        when(lootRepository.findById(5L)).thenReturn(Optional.of(loot));
+        when(lootItemRepository.findByLootIdOrderByIdAsc(5L)).thenReturn(List.of(
+                catalogLine(1L, "longsword", 1), catalogLine(2L, "au-cloak-of-stars", 1),
+                customLine(3L, "Goblin Ear", null, 4)));
+        when(srdItemRepository.findByItemKeyIn(List.of("longsword", "au-cloak-of-stars")))
+                .thenReturn(List.of(longsword(), cloak));
+
+        CuratedLootView view = service.getLoot(5L, dmId);
+
+        assertThat(view.items()).hasSize(3);
+        assertThat(view.items().get(0).rarity()).isNull();
+        assertThat(view.items().get(0).requiresAttunement()).isFalse();
+        assertThat(view.items().get(0).attunementNote()).isNull();
+        assertThat(view.items().get(1).rarity()).isEqualTo("ARTIFACT");
+        assertThat(view.items().get(1).requiresAttunement()).isTrue();
+        assertThat(view.items().get(1).attunementNote()).isEqualTo("by a spellcaster");
+        assertThat(view.items().get(2).rarity()).isNull();
+        assertThat(view.items().get(2).requiresAttunement()).isFalse();
+        assertThat(view.items().get(2).attunementNote()).isNull();
+    }
+
+    // --- custom magic items ---
+
+    @Test
+    void addItem_customLine_storesRarityAndAttunement_andTheViewCarriesThem() {
+        when(lootRepository.findById(5L)).thenReturn(Optional.of(loot));
+        CuratedLootItem stored = customLine(2L, "Crown of Ages", null, 1);
+        stored.setRarity("ARTIFACT");
+        stored.setRequiresAttunement(true);
+        stored.setAttunementNote("by a cleric");
+        when(lootItemRepository.findByLootIdOrderByIdAsc(5L))
+                .thenReturn(List.of(stored, customLine(3L, "Goblin Ear", null, 4)));
+
+        // an artifact is fine as loot, whatever a shop says
+        CuratedLootView view = service.addItem(5L, new AddLootItemRequest(null, "Crown of Ages", null, 1,
+                "treasure", null, null, null, null, null, "artifact", true, " by a cleric "), dmId);
+
+        ArgumentCaptor<CuratedLootItem> captor = ArgumentCaptor.forClass(CuratedLootItem.class);
+        verify(lootItemRepository).save(captor.capture());
+        CuratedLootItem saved = captor.getValue();
+        assertThat(saved.getRarity()).isEqualTo("ARTIFACT");
+        assertThat(saved.isRequiresAttunement()).isTrue();
+        assertThat(saved.getAttunementNote()).isEqualTo("by a cleric");
+
+        assertThat(view.items().get(0).rarity()).isEqualTo("ARTIFACT");
+        assertThat(view.items().get(0).requiresAttunement()).isTrue();
+        assertThat(view.items().get(0).attunementNote()).isEqualTo("by a cleric");
+        assertThat(view.items().get(1).rarity()).isNull();
+        assertThat(view.items().get(1).requiresAttunement()).isFalse();
+        assertThat(view.items().get(1).attunementNote()).isNull();
+    }
+
+    @Test
+    void addItem_throws400_whenTheMagicFieldsAreWrong_andSavesNothing() {
+        when(lootRepository.findById(5L)).thenReturn(Optional.of(loot));
+
+        // on a catalog line
+        assertThatThrownBy(() -> service.addItem(5L, new AddLootItemRequest("longsword", null, null, 1,
+                null, null, null, null, null, null, "rare", null, null), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        // an unknown rarity
+        assertThatThrownBy(() -> service.addItem(5L, new AddLootItemRequest(null, "Charm", null, 1,
+                null, null, null, null, null, null, "shiny", null, null), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        // a note without the requirement, and one that is too long
+        assertThatThrownBy(() -> service.addItem(5L, new AddLootItemRequest(null, "Charm", null, 1,
+                null, null, null, null, null, null, "rare", null, "by a wizard"), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        assertThatThrownBy(() -> service.addItem(5L, new AddLootItemRequest(null, "Charm", null, 1,
+                null, null, null, null, null, null, "rare", true, "x".repeat(121)), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        verify(lootItemRepository, never()).save(any());
+    }
+
+    @Test
+    void importLoot_storesACustomLinesRarityAndAttunement_andRefusesThemOnACatalogLine() {
+        when(lootRepository.findById(5L)).thenReturn(Optional.of(loot));
+
+        service.importLoot(5L, new ImportLootRequest(null, List.of(
+                new ImportLootRequest.Item(null, "Cloak of Stars", null, 1, null, null, null, null, null, null,
+                        "Very Rare", true, "by a spellcaster"),
+                importItem(null, "Goblin Ear", null, 4, null, null, null, null, null))), dmId);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<CuratedLootItem>> captor = ArgumentCaptor.forClass(List.class);
+        verify(lootItemRepository).saveAll(captor.capture());
+        assertThat(captor.getValue().get(0).getRarity()).isEqualTo("VERY_RARE");
+        assertThat(captor.getValue().get(0).isRequiresAttunement()).isTrue();
+        assertThat(captor.getValue().get(0).getAttunementNote()).isEqualTo("by a spellcaster");
+        assertThat(captor.getValue().get(1).getRarity()).isNull();
+        assertThat(captor.getValue().get(1).isRequiresAttunement()).isFalse();
+
+        assertThatThrownBy(() -> service.importLoot(5L, new ImportLootRequest(null, List.of(
+                new ImportLootRequest.Item("longsword", null, null, 1, null, null, null, null, null, null,
+                        null, true, null))), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        verify(lootItemRepository).saveAll(any()); // only the first import wrote
+    }
+
     private static SrdItem longsword() {
         SrdItem item = new SrdItem();
         item.setId(1L);

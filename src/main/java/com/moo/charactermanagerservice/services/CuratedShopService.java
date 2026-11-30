@@ -137,12 +137,21 @@ public class CuratedShopService {
         // The stat fields belong to custom lines only; a price is fine on both.
         LootLines.validateAttributes(key != null, request.category(), null,
                 request.weight(), request.bulk(), request.damage(), request.armorClass());
+        MagicItemRules.validate(key != null, request.rarity(), request.requiresAttunement(),
+                request.attunementNote());
+        // A custom artifact is refused like a catalog one: an artifact is never sold.
+        if (key == null && MagicItemRules.isArtifact(MagicItemRules.canonicalRarity(request.rarity()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ShopService.ARTIFACT_NOT_SOLD);
+        }
 
         ShopItem item = new ShopItem();
         item.setShopId(shopId);
         if (key != null) {
-            if (srdItemRepository.findByItemKey(key).isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Item not found: " + key);
+            SrdItem catalogItem = srdItemRepository.findByItemKey(key)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND, "Item not found: " + key));
+            if (MagicItemRules.isArtifact(catalogItem.getRarity())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ShopService.ARTIFACT_NOT_SOLD);
             }
             if (shopItemRepository.findByShopIdAndCatalogItemKey(shopId, key).isPresent()) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Item is already in this shop");
@@ -155,6 +164,7 @@ public class CuratedShopService {
             ShopLines.applyCustom(item, request.customName(), request.customNotes(), request.category(),
                     request.priceCp() == null ? 0L : request.priceCp(),
                     request.weight(), request.bulk(), request.damage(), request.armorClass());
+            MagicItemRules.apply(item, request.rarity(), request.requiresAttunement(), request.attunementNote());
         }
         shopItemRepository.save(item);
 
@@ -165,7 +175,9 @@ public class CuratedShopService {
     /**
      * Bulk-add every catalog item of a category to the shop — the "start from a
      * standard template" helper. Items already present are skipped; added lines
-     * inherit the catalog price (no override), ready for the DM to tweak.
+     * inherit the catalog price (no override), ready for the DM to tweak. Only
+     * the mundane items come in, as in a standard shop: a magic item is added
+     * to the shop one at a time.
      */
     @Transactional
     public CuratedShopView importCategory(Long shopId, String category, UUID dmUserId) {
@@ -177,6 +189,7 @@ public class CuratedShopService {
         Set<String> existing = shopItemRepository.findByShopId(shopId).stream()
                 .map(ShopItem::getCatalogItemKey).filter(Objects::nonNull).collect(Collectors.toSet());
         List<ShopItem> toAdd = srdItemRepository.findByCategoryOrderByNameAsc(normalized).stream()
+                .filter(c -> !MagicItemRules.isMagic(c))
                 .filter(c -> !existing.contains(c.getItemKey()))
                 .map(c -> {
                     ShopItem item = new ShopItem();
@@ -228,6 +241,11 @@ public class CuratedShopService {
             }
             LootLines.validateAttributes(hasKey, line.category(), null,
                     line.weight(), line.bulk(), line.damage(), line.armorClass());
+            MagicItemRules.validate(hasKey, line.rarity(), line.requiresAttunement(), line.attunementNote());
+            if (hasName && MagicItemRules.isArtifact(MagicItemRules.canonicalRarity(line.rarity()))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        ShopService.ARTIFACT_NOT_SOLD + ": " + line.name().trim());
+            }
         }
         List<String> allKeys = lines.stream()
                 .map(ImportShopRequest.Item::key)
@@ -239,12 +257,20 @@ public class CuratedShopService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Every item needs a unique, non-blank catalog key");
         }
-        Set<String> known = srdItemRepository.findByItemKeyIn(keys).stream()
-                .map(SrdItem::getItemKey).collect(Collectors.toSet());
+        List<SrdItem> found = srdItemRepository.findByItemKeyIn(keys);
+        Set<String> known = found.stream().map(SrdItem::getItemKey).collect(Collectors.toSet());
         List<String> unknown = keys.stream().filter(k -> !known.contains(k)).toList();
         if (!unknown.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Unknown catalog keys: " + String.join(", ", unknown));
+        }
+        Set<String> artifacts = found.stream()
+                .filter(c -> MagicItemRules.isArtifact(c.getRarity()))
+                .map(SrdItem::getItemKey).collect(Collectors.toSet());
+        List<String> artifactKeys = keys.stream().filter(artifacts::contains).toList();
+        if (!artifactKeys.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    ShopService.ARTIFACT_NOT_SOLD + ": " + String.join(", ", artifactKeys));
         }
 
         Shop shop = new Shop();
@@ -265,6 +291,7 @@ public class CuratedShopService {
             } else {
                 ShopLines.applyCustom(item, line.name(), line.notes(), line.category(), priceCp,
                         line.weight(), line.bulk(), line.damage(), line.armorClass());
+                MagicItemRules.apply(item, line.rarity(), line.requiresAttunement(), line.attunementNote());
             }
             return item;
         }).toList();
@@ -333,7 +360,8 @@ public class CuratedShopService {
         return new CuratedShopItemView(
                 line.getId(), catalog.getItemKey(), catalog.getName(), catalog.getCategory(),
                 line.getPriceCp(), effective, catalog.getWeight(),
-                json.parseObject(catalog.getDetails()), false, null, null);
+                json.parseObject(catalog.getDetails()), false, null, null,
+                catalog.getRarity(), catalog.isRequiresAttunement(), MagicItemRules.attunementNote(catalog));
     }
 
     private CuratedShopItemView toCustomItemView(ShopItem line) {
@@ -341,7 +369,8 @@ public class CuratedShopService {
         return new CuratedShopItemView(
                 line.getId(), null, line.getCustomName(), ShopLines.categoryCode(line),
                 price, price, line.getWeight(), ShopLines.details(line),
-                true, line.getCustomNotes(), line.getBulk());
+                true, line.getCustomNotes(), line.getBulk(), line.getRarity(),
+                line.isRequiresAttunement(), MagicItemRules.attunementNote(line));
     }
 
     private Shop requireOwnedShop(Long shopId, UUID dmUserId) {

@@ -37,7 +37,7 @@ class CatalogControllerTest {
         CatalogItemView longsword = new CatalogItemView(
                 "longsword", "Longsword", "WEAPON", 1500L,
                 new BigDecimal("3"), new BigDecimal("2"),
-                Map.of("damage", "1d8 slashing"));
+                Map.of("damage", "1d8 slashing"), null, false, null);
         when(shopService.catalog("WEAPON")).thenReturn(List.of(longsword));
 
         ResponseEntity<List<CatalogItemView>> response = catalogController.catalog("WEAPON");

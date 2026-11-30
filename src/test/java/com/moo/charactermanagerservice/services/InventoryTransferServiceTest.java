@@ -111,6 +111,35 @@ class InventoryTransferServiceTest {
         assertThat((List<?>) block.get("inventory")).hasSize(2);
         verify(followers).save(follower);
     }
+    /** The source holds the rations and a ring it is attuned to; the ring (index 1) is what gets given. */
+    private void holdingAnAttunedRing() {
+        snapshot = List.of(Map.of("name", "Rations", "qty", 3, "category", "gear"),
+                Map.of("name", "Ring of Stars", "qty", 1, "category", "gear", "rarity", "RARE",
+                        "requiresAttunement", true, "attunementNote", "by a wizard", "attuned", true));
+        source.setInventory(json.write(snapshot));
+    }
+    @Test void theGiftToAPlayerNeverCarriesAttunement() {
+        holdingAnAttunedRing();
+        var result = service.give(1L, request("player", 2L), owner);
+        assertThat(result.inventory()).hasSize(1);
+        var received = json.parse(target.getInventory()).get(1);
+        assertThat(received).containsEntry("name", "Ring of Stars").containsEntry("rarity", "RARE")
+                .containsEntry("requiresAttunement", true).containsEntry("attunementNote", "by a wizard")
+                .doesNotContainKey("attuned");
+    }
+    @Test void theGiftToAFollowerNeverCarriesAttunement() {
+        holdingAnAttunedRing();
+        var follower = new PcFollower(); follower.setId(3L); follower.setPcId(1L);
+        follower.setStatBlock("{\"hp\":12,\"inventory\":[]}");
+        when(followers.findByIdForUpdate(3L)).thenReturn(Optional.of(follower));
+        service.give(1L, request("follower", 3L), owner);
+        var held = (List<?>) json.parseObject(follower.getStatBlock()).get("inventory");
+        assertThat(held).hasSize(1);
+        @SuppressWarnings("unchecked") var received = (Map<String, Object>) held.get(0);
+        assertThat(received).containsEntry("name", "Ring of Stars").containsEntry("requiresAttunement", true)
+                .doesNotContainKey("attuned");
+        assertThat(json.parse(source.getInventory())).hasSize(1);
+    }
     @Test void rejectsOtherOwnersWithoutWrites() {
         assertThatThrownBy(() -> service.give(1L, request("player", 2L), UUID.randomUUID())).isInstanceOf(ResponseStatusException.class);
         verify(pcs, never()).save(any());

@@ -19,7 +19,7 @@ import java.math.BigDecimal;
 @JsonIgnoreProperties(ignoreUnknown = true)
 @Entity
 @Table(name = "srd_item")
-public class SrdItem implements Serializable {
+public class SrdItem implements Serializable, MagicItemFields {
 
     public SrdItem() {}
 
@@ -35,6 +35,11 @@ public class SrdItem implements Serializable {
     private BigDecimal bulk;   // Darker Dungeons object bulk (0.2/1/2/3/6/9; packs & vehicles carry larger totals); null = derive from weight
     private String source;
 
+    // Magic items (V67). All three are unset on a mundane item.
+    private String rarity;              // COMMON | UNCOMMON | RARE | VERY_RARE | LEGENDARY | ARTIFACT; null = mundane
+    private boolean requiresAttunement; // works only while a character is attuned to it
+    private String attunementNote;      // who may attune, e.g. "by a wizard"; shown, never enforced
+
     @Column(columnDefinition = "TEXT")
     private String details;
 
@@ -46,5 +51,8 @@ public class SrdItem implements Serializable {
     public void setWeight(BigDecimal weight) { this.weight = weight; }
     public void setBulk(BigDecimal bulk) { this.bulk = bulk; }
     public void setSource(String source) { this.source = source; }
+    @Override public void setRarity(String rarity) { this.rarity = rarity; }
+    @Override public void setRequiresAttunement(boolean requiresAttunement) { this.requiresAttunement = requiresAttunement; }
+    @Override public void setAttunementNote(String attunementNote) { this.attunementNote = attunementNote; }
     public void setDetails(String details) { this.details = details; }
 }

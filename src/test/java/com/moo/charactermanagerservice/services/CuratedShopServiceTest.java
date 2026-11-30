@@ -512,6 +512,276 @@ class CuratedShopServiceTest {
                 .satisfies(e -> assertThat(status(e)).isEqualTo(404));
     }
 
+    // --- magic items: rarity and attunement ---
+
+    private static SrdItem magic(String key, String name, String rarity, long costCp) {
+        SrdItem s = srd(key, name, costCp);
+        s.setRarity(rarity);
+        s.setRequiresAttunement(true);
+        s.setAttunementNote("by a paladin");
+        return s;
+    }
+
+    @Test
+    void addItem_throws400_forAnArtifact_andSavesNothing() {
+        when(shopRepository.findById(5L)).thenReturn(Optional.of(shop));
+        when(srdItemRepository.findByItemKey("au-world-splitter"))
+                .thenReturn(Optional.of(magic("au-world-splitter", "World Splitter", "ARTIFACT", 0)));
+
+        assertThatThrownBy(() -> service.addItem(5L, "au-world-splitter", 100L, dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> {
+                    assertThat(status(e)).isEqualTo(400);
+                    assertThat(((ResponseStatusException) e).getReason())
+                            .isEqualTo("Artifacts have no price and cannot be sold in a shop");
+                });
+        verify(shopItemRepository, never()).save(any());
+    }
+
+    @Test
+    void addItem_takesAMagicItemBelowArtifact_andTheViewCarriesItsRarityAndAttunement() {
+        SrdItem sunBlade = magic("au-sun-blade", "Sun Blade", "RARE", 500000);
+        when(shopRepository.findById(5L)).thenReturn(Optional.of(shop));
+        when(srdItemRepository.findByItemKey("au-sun-blade")).thenReturn(Optional.of(sunBlade));
+        when(shopItemRepository.findByShopIdAndCatalogItemKey(5L, "au-sun-blade")).thenReturn(Optional.empty());
+        when(shopItemRepository.findByShopId(5L)).thenReturn(List.of(
+                shopItem(1L, "longsword", null), shopItem(2L, "au-sun-blade", null),
+                customLine(3L, "Healing Draught", 5000L)));
+        when(srdItemRepository.findByItemKeyIn(any()))
+                .thenReturn(List.of(srd("longsword", "Longsword", 1500), sunBlade));
+
+        CuratedShopView view = service.addItem(5L, "au-sun-blade", null, dmId);
+
+        verify(shopItemRepository).save(any(ShopItem.class));
+        assertThat(view.items()).extracting(CuratedShopItemView::name)
+                .containsExactly("Healing Draught", "Longsword", "Sun Blade");
+        CuratedShopItemView custom = view.items().get(0);
+        assertThat(custom.rarity()).isNull();
+        assertThat(custom.requiresAttunement()).isFalse();
+        assertThat(custom.attunementNote()).isNull();
+        CuratedShopItemView mundane = view.items().get(1);
+        assertThat(mundane.rarity()).isNull();
+        assertThat(mundane.requiresAttunement()).isFalse();
+        assertThat(mundane.attunementNote()).isNull();
+        CuratedShopItemView rare = view.items().get(2);
+        assertThat(rare.rarity()).isEqualTo("RARE");
+        assertThat(rare.requiresAttunement()).isTrue();
+        assertThat(rare.attunementNote()).isEqualTo("by a paladin");
+    }
+
+    @Test
+    void importShop_throws400_namingEveryArtifact_andWritesNothing() {
+        when(campaignService.findByIdForDm(1L, dmId)).thenReturn(new Campaign());
+        when(srdItemRepository.findByItemKeyIn(List.of("longsword", "au-world-splitter", "au-sun-blade")))
+                .thenReturn(List.of(srd("longsword", "Longsword", 1500),
+                        magic("au-world-splitter", "World Splitter", "ARTIFACT", 0),
+                        magic("au-sun-blade", "Sun Blade", "RARE", 500000)));
+
+        assertThatThrownBy(() -> service.importShop(1L, new ImportShopRequest("Relics", null, List.of(
+                new ImportShopRequest.Item("longsword", null),
+                new ImportShopRequest.Item("au-world-splitter", 10.0),
+                new ImportShopRequest.Item("au-sun-blade", null))), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> {
+                    assertThat(status(e)).isEqualTo(400);
+                    assertThat(((ResponseStatusException) e).getReason()).isEqualTo(
+                            "Artifacts have no price and cannot be sold in a shop: au-world-splitter");
+                });
+        verify(shopRepository, never()).save(any());
+        verify(shopItemRepository, never()).saveAll(any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void importCategory_bringsInOnlyTheMundaneItems() {
+        when(shopRepository.findById(5L)).thenReturn(Optional.of(shop));
+        when(shopItemRepository.findByShopId(5L)).thenReturn(List.of());
+        when(srdItemRepository.findByCategoryOrderByNameAsc("WEAPON")).thenReturn(List.of(
+                srd("dagger", "Dagger", 200), magic("au-sun-blade", "Sun Blade", "RARE", 500000),
+                magic("au-world-splitter", "World Splitter", "ARTIFACT", 0)));
+
+        service.importCategory(5L, "weapon", dmId);
+
+        ArgumentCaptor<List<ShopItem>> captor = ArgumentCaptor.forClass(List.class);
+        verify(shopItemRepository).saveAll(captor.capture());
+        assertThat(captor.getValue()).extracting(ShopItem::getCatalogItemKey).containsExactly("dagger");
+    }
+
+    // --- custom magic items ---
+
+    private static AddShopItemRequest customMagic(String name, String rarity, Boolean requiresAttunement,
+                                                  String attunementNote) {
+        return new AddShopItemRequest(null, 5000L, name, null, "gear", null, null, null, null,
+                rarity, requiresAttunement, attunementNote);
+    }
+
+    @Test
+    void addItem_custom_storesRarityAndAttunement_andTheViewCarriesThem() {
+        when(shopRepository.findById(5L)).thenReturn(Optional.of(shop));
+        ShopItem stored = customLine(3L, "Cloak of Stars", 5000L);
+        stored.setRarity("VERY_RARE");
+        stored.setRequiresAttunement(true);
+        stored.setAttunementNote("by a spellcaster");
+        when(shopItemRepository.findByShopId(5L)).thenReturn(List.of(stored, customLine(4L, "Healing Draught", 50L)));
+
+        CuratedShopView view = service.addItem(5L,
+                customMagic("Cloak of Stars", " very rare ", true, "  by a spellcaster "), dmId);
+
+        ArgumentCaptor<ShopItem> captor = ArgumentCaptor.forClass(ShopItem.class);
+        verify(shopItemRepository).save(captor.capture());
+        ShopItem saved = captor.getValue();
+        assertThat(saved.getRarity()).isEqualTo("VERY_RARE"); // stored in its one canonical form
+        assertThat(saved.isRequiresAttunement()).isTrue();
+        assertThat(saved.getAttunementNote()).isEqualTo("by a spellcaster");
+
+        CuratedShopItemView magic = view.items().get(0);
+        assertThat(magic.name()).isEqualTo("Cloak of Stars");
+        assertThat(magic.rarity()).isEqualTo("VERY_RARE");
+        assertThat(magic.requiresAttunement()).isTrue();
+        assertThat(magic.attunementNote()).isEqualTo("by a spellcaster");
+        CuratedShopItemView mundane = view.items().get(1);
+        assertThat(mundane.rarity()).isNull();
+        assertThat(mundane.requiresAttunement()).isFalse();
+        assertThat(mundane.attunementNote()).isNull();
+        verifyNoInteractions(srdItemRepository);
+    }
+
+    @Test
+    void addItem_custom_withoutTheFields_staysAMundaneLine() {
+        when(shopRepository.findById(5L)).thenReturn(Optional.of(shop));
+        when(shopItemRepository.findByShopId(5L)).thenReturn(List.of());
+
+        service.addItem(5L, customItem("Healing Draught", 50L, null, null, null, null, null, null), dmId);
+
+        ArgumentCaptor<ShopItem> captor = ArgumentCaptor.forClass(ShopItem.class);
+        verify(shopItemRepository).save(captor.capture());
+        assertThat(captor.getValue().getRarity()).isNull();
+        assertThat(captor.getValue().isRequiresAttunement()).isFalse();
+        assertThat(captor.getValue().getAttunementNote()).isNull();
+    }
+
+    @Test
+    void addItem_throws400_whenTheMagicFieldsAreWrong_andSavesNothing() {
+        when(shopRepository.findById(5L)).thenReturn(Optional.of(shop));
+
+        // a rarity nobody knows
+        assertThatThrownBy(() -> service.addItem(5L, customMagic("Charm", "mythic", null, null), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        // a note on an item that needs no attunement
+        assertThatThrownBy(() -> service.addItem(5L, customMagic("Charm", "rare", false, "by a wizard"), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        // a note that is too long
+        assertThatThrownBy(() -> service.addItem(5L, customMagic("Charm", "rare", true, "x".repeat(121)), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        // any of the three on a catalog line
+        assertThatThrownBy(() -> service.addItem(5L, new AddShopItemRequest("longsword", null, null, null,
+                null, null, null, null, null, "rare", null, null), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        assertThatThrownBy(() -> service.addItem(5L, new AddShopItemRequest("longsword", null, null, null,
+                null, null, null, null, null, null, true, null), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        verify(shopItemRepository, never()).save(any());
+        verifyNoInteractions(srdItemRepository);
+    }
+
+    @Test
+    void addItem_throws400_forACustomArtifact_likeACatalogOne() {
+        when(shopRepository.findById(5L)).thenReturn(Optional.of(shop));
+
+        assertThatThrownBy(() -> service.addItem(5L, customMagic("Crown of Ages", "Artifact", true, null), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> {
+                    assertThat(status(e)).isEqualTo(400);
+                    assertThat(((ResponseStatusException) e).getReason())
+                            .isEqualTo("Artifacts have no price and cannot be sold in a shop");
+                });
+        verify(shopItemRepository, never()).save(any());
+    }
+
+    @Test
+    void addItem_catalogLine_mayStillSayItNeedsNoAttunement() {
+        // a client that always sends the flag claims nothing with "false"
+        when(shopRepository.findById(5L)).thenReturn(Optional.of(shop));
+        when(srdItemRepository.findByItemKey("longsword")).thenReturn(Optional.of(srd("longsword", "Longsword", 1500)));
+        when(shopItemRepository.findByShopIdAndCatalogItemKey(5L, "longsword")).thenReturn(Optional.empty());
+        when(shopItemRepository.findByShopId(5L)).thenReturn(List.of());
+
+        service.addItem(5L, new AddShopItemRequest("longsword", null, null, null,
+                null, null, null, null, null, " ", false, ""), dmId);
+
+        ArgumentCaptor<ShopItem> captor = ArgumentCaptor.forClass(ShopItem.class);
+        verify(shopItemRepository).save(captor.capture());
+        assertThat(captor.getValue().getCatalogItemKey()).isEqualTo("longsword");
+        assertThat(captor.getValue().getRarity()).isNull();
+        assertThat(captor.getValue().isRequiresAttunement()).isFalse();
+    }
+
+    @Test
+    void importShop_storesACustomLinesRarityAndAttunement() {
+        when(campaignService.findByIdForDm(1L, dmId)).thenReturn(new Campaign());
+        when(shopRepository.save(any(Shop.class))).thenAnswer(inv -> {
+            Shop s = inv.getArgument(0);
+            s.setId(9L);
+            return s;
+        });
+        when(srdItemRepository.findByItemKeyIn(List.of("longsword")))
+                .thenReturn(List.of(srd("longsword", "Longsword", 1500)));
+
+        service.importShop(1L, new ImportShopRequest("Curios", null, List.of(
+                new ImportShopRequest.Item("longsword", 12.0),
+                new ImportShopRequest.Item(null, 5000.0, "Sun Blade", null, "weapon", null, null,
+                        "1d8 radiant", null, "Rare", true, "by a paladin"),
+                new ImportShopRequest.Item(null, 0.5, "Healing Draught", null, null, null, null, null, null))),
+                dmId);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ShopItem>> captor = ArgumentCaptor.forClass(List.class);
+        verify(shopItemRepository).saveAll(captor.capture());
+        List<ShopItem> saved = captor.getValue();
+        assertThat(saved).hasSize(3);
+        assertThat(saved.get(0).getRarity()).isNull();
+        assertThat(saved.get(1).getRarity()).isEqualTo("RARE");
+        assertThat(saved.get(1).isRequiresAttunement()).isTrue();
+        assertThat(saved.get(1).getAttunementNote()).isEqualTo("by a paladin");
+        assertThat(saved.get(2).getRarity()).isNull();
+        assertThat(saved.get(2).isRequiresAttunement()).isFalse();
+    }
+
+    @Test
+    void importShop_throws400_andWritesNothing_whenACustomLinesMagicFieldsAreWrong() {
+        when(campaignService.findByIdForDm(1L, dmId)).thenReturn(new Campaign());
+
+        // a custom artifact
+        assertThatThrownBy(() -> service.importShop(1L, new ImportShopRequest("Relics", null, List.of(
+                new ImportShopRequest.Item(null, 1.0, "Crown of Ages", null, null, null, null, null, null,
+                        "artifact", true, null))), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> {
+                    assertThat(status(e)).isEqualTo(400);
+                    assertThat(((ResponseStatusException) e).getReason()).isEqualTo(
+                            "Artifacts have no price and cannot be sold in a shop: Crown of Ages");
+                });
+        // an unknown rarity
+        assertThatThrownBy(() -> service.importShop(1L, new ImportShopRequest("Relics", null, List.of(
+                new ImportShopRequest.Item(null, 1.0, "Charm", null, null, null, null, null, null,
+                        "shiny", null, null))), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        // a rarity on a catalog line
+        assertThatThrownBy(() -> service.importShop(1L, new ImportShopRequest("Relics", null, List.of(
+                new ImportShopRequest.Item("longsword", null, null, null, null, null, null, null, null,
+                        "rare", null, null))), dmId))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(status(e)).isEqualTo(400));
+        verify(shopRepository, never()).save(any());
+        verify(shopItemRepository, never()).saveAll(any());
+    }
+
     // --- helpers ---
 
     private static int status(Throwable e) {
