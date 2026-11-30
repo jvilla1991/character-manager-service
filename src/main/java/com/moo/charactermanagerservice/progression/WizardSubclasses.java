@@ -232,8 +232,9 @@ final class WizardSubclasses {
                         "When a creature you can see within 30 feet hits you with an attack roll, "
                                 + "you can use your Reaction to force a Wisdom save against your "
                                 + "spell save DC. On a failure the attack misses you and, if "
-                                + "another creature is in its range, hits one of your choice with "
-                                + "the same roll. Once per Long Rest, or cast an Enchantment spell "
+                                + "another creature is in its range, targets one of your choice "
+                                + "instead with the same attack roll. Once per Long Rest, or cast "
+                                + "an Enchantment spell "
                                 + "with a spell slot to regain the use.")));
         f.put(14, List.of(
                 f("Alter Memories",
@@ -242,7 +243,7 @@ final class WizardSubclasses {
                                 + "the spell ends, a Magic action forces that creature to make an "
                                 + "Intelligence save against your spell save DC; on a failure it "
                                 + "forgets up to 1 + your Intelligence modifier hours (minimum 1), "
-                                + "no more than the spell has lasted.")));
+                                + "no more than the spell's duration.")));
         return f;
     }
 
@@ -287,9 +288,10 @@ final class WizardSubclasses {
                                 + "with Necromancy spells gain Temporary Hit Points equal to your "
                                 + "Wizard level, once per Long Rest. Extinguish Undead: when an "
                                 + "Undead you can see drops to 0 Hit Points, it bursts in a 10-foot "
-                                + "Emanation for one d6 of Necrotic damage per two of its unspent "
-                                + "Hit Dice (Dexterity save for half; on a failure, no Reactions "
-                                + "until its next turn). For an Undead you don't control this costs "
+                                + "Emanation. Roll d6s equal to half its unspent Hit Dice, rounded up "
+                                + "(minimum 1d6): each creature there takes that much Necrotic damage "
+                                + "and can't take Reactions until its next turn, or half the damage "
+                                + "only on a Dexterity save. For an Undead you don't control this costs "
                                 + "your Reaction and a level 5+ spell slot.")));
         return f;
     }
@@ -345,7 +347,8 @@ final class WizardSubclasses {
                                 + "another of similar size and equal or lesser value. Panacea: a "
                                 + "creature you touch regains half its Hit Point maximum and is rid "
                                 + "of curses, magical contagions, Poisoned and Petrified. Restore "
-                                + "Life: you cast Raise Dead without a spell slot or components. "
+                                + "Life: you cast Raise Dead without a spell slot, the stone taking "
+                                + "the place of its Material components. "
                                 + "Restore Youth: a willing creature's Exhaustion drops to 0 and it "
                                 + "looks 3d10 years younger. The stone crumbles unless you expend a "
                                 + "level 7+ spell slot.")));
