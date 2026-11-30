@@ -49,8 +49,14 @@ final class InventoryEntries {
         // Darker Dungeons bulk — stamped on every acquisition so slot-variant
         // campaigns can total it; inert everywhere else.
         entry.put("bulk", BulkRules.bulkFor(item.getBulk(), item.getWeight()));
+        // A magic item's rarity and attunement, snapshotted like its stats. Stamped
+        // before the details are flattened and kept out of that flatten, so the
+        // catalog columns alone decide them. A mundane item adds no key here.
+        MagicItemRules.stamp(entry, item.getRarity(), item.isRequiresAttunement(), item.getAttunementNote());
         // Flatten the catalog details (damage, properties, …) into the owned item.
-        json.parseObject(item.getDetails()).forEach(entry::putIfAbsent);
+        json.parseObject(item.getDetails()).forEach((key, value) -> {
+            if (!MagicItemRules.LINE_KEYS.contains(key)) entry.putIfAbsent(key, value);
+        });
         return entry;
     }
 

@@ -10,6 +10,9 @@ import java.math.BigDecimal;
  * copied from the curated list; null on catalog lines and legacy rows.
  * {@code valueCp} is the per-unit value players weigh shares by (the catalog
  * price, or the custom line's value); null when unknown.
+ *
+ * <p>{@code rarity} (null = mundane), {@code requiresAttunement} and
+ * {@code attunementNote} are the magic-item fields of the catalog entry.
  */
 public record LootItemView(
         Long id,
@@ -25,5 +28,8 @@ public record LootItemView(
         int qty,
         int qtyRemaining,
         Long valueCp,
-        BigDecimal bulk
+        BigDecimal bulk,
+        String rarity,
+        boolean requiresAttunement,
+        String attunementNote
 ) {}
