@@ -606,8 +606,8 @@ public class PCService {
      *   <li>the owner of a character in no campaign (there is no DM): any key;</li>
      *   <li>the owner of a character in a campaign: the Vestige type always (it may change after
      *       every Long Rest), and any other key only to catch up, while its stored value is
-     *       missing or short of what the level asks for. Changing a choice that is already made
-     *       is the DM's call: 403;</li>
+     *       missing or short of what the level asks for, keeping every option already known.
+     *       Changing a choice that is already made is the DM's call: 403;</li>
      *   <li>anyone else: 403, as on the other PC endpoints.</li>
      * </ul>
      *
