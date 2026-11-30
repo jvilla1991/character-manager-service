@@ -63,7 +63,8 @@ final class ClericSubclasses {
                 f("Dispelling Recovery",
                         "Right after you cast a spell with a spell slot that restores Hit Points to a "
                                 + "creature or ends a condition on one, you can cast Dispel Magic as "
-                                + "part of the same action without a spell slot. Once per Short or "
+                                + "part of the same action, Bonus Action or Reaction, without a "
+                                + "spell slot. Once per Short or "
                                 + "Long Rest, or spend a Channel Divinity use to regain the use.")));
         f.put(17, List.of(
                 f(SubclassChoices.MAGICAL_MASTERY,
