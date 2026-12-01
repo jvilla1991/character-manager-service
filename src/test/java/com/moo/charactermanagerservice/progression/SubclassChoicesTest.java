@@ -640,6 +640,39 @@ class SubclassChoicesTest {
         assertThat(SubclassChoices.isComplete("vestigeDomain", vestige(null, "War"), "Wizard", "Evoker", 3)).isFalse();
     }
 
+    @Test
+    void leavesOutChosen_saysWhenASentListGivesUpWhatIsAlreadyChosen() {
+        Choices two = new Choices(List.of(), TWO_SHOTS, null, null);
+        // Short at Fighter 7: adding the third option keeps both, in any order or case.
+        assertThat(SubclassChoices.leavesOutChosen("arcaneShots", two,
+                shots("seeking shot", " Banishing Shot ", "Shadow Shot"), "Fighter", "Arcane Archer", 7)).isFalse();
+        assertThat(SubclassChoices.leavesOutChosen("arcaneShots", two,
+                shots("Banishing Shot", "Shadow Shot", "Piercing Shot"), "Fighter", "Arcane Archer", 7)).isTrue();
+        assertThat(SubclassChoices.leavesOutChosen("arcaneShots", two,
+                shots("Bursting Shot", "Shadow Shot", "Piercing Shot"), "Fighter", "Arcane Archer", 7)).isTrue();
+        // Only what the level keeps counts: a third option stored at Fighter 5 was cut already.
+        Choices three = new Choices(null, List.of("Banishing Shot", "Seeking Shot", "Shadow Shot"), null, null);
+        assertThat(SubclassChoices.leavesOutChosen("arcaneShots", three,
+                shots("Banishing Shot", "Seeking Shot"), "Fighter", "Arcane Archer", 5)).isFalse();
+        // Skill picks, the empty settled list included.
+        assertThat(SubclassChoices.leavesOutChosen("skills", skills("Insight"), skills("Religion"),
+                "Cleric", "Arcana Domain", 6)).isTrue();
+        assertThat(SubclassChoices.leavesOutChosen("skills", skills("Insight"), skills("insight"),
+                "Cleric", "Arcana Domain", 6)).isFalse();
+        assertThat(SubclassChoices.leavesOutChosen("skills", skills(), skills(), "Fighter", "Arcane Archer", 6))
+                .isFalse();
+        // Nothing stored, nothing sent, a single-value key, or a key the character does not have.
+        assertThat(SubclassChoices.leavesOutChosen("arcaneShots", Choices.NONE,
+                shots("Shadow Shot", "Piercing Shot"), "Fighter", "Arcane Archer", 5)).isFalse();
+        assertThat(SubclassChoices.leavesOutChosen("arcaneShots", two, skills(), "Fighter", "Arcane Archer", 7))
+                .isFalse();
+        assertThat(SubclassChoices.leavesOutChosen("arcaneShots", two, null, "Fighter", "Arcane Archer", 7)).isFalse();
+        assertThat(SubclassChoices.leavesOutChosen("vestigeDomain", vestige("Fiend", "Life"), vestige(null, "War"),
+                "Warlock", "Vestige Patron", 5)).isFalse();
+        assertThat(SubclassChoices.leavesOutChosen("arcaneShots", two, shots("Shadow Shot", "Piercing Shot"),
+                "Fighter", "Champion", 7)).isFalse();
+    }
+
     // ── Spells the player picks ──────────────────────────────────────────────────
 
     @Test

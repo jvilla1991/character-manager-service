@@ -98,7 +98,8 @@ final class SubclassChoiceRules {
      *                     campaign, who may set any key. Otherwise (the owning player of a
      *                     character in a campaign) the Vestige type may always be set, and any
      *                     other key only while its stored value is missing or short of what the
-     *                     level asks for; a key that is already complete is a 403.
+     *                     level asks for, and only by adding to it: a key that is already
+     *                     complete, or a value that leaves out an option already known, is a 403.
      */
     static List<String> applyDirect(PC pc, Map<String, Object> sent, boolean unrestricted) {
         Choices request = checked(() -> SubclassChoices.fromRequest(sent));
@@ -113,8 +114,11 @@ final class SubclassChoiceRules {
         });
         if (!unrestricted) {
             for (String key : request.keys()) {
-                if (!SubclassChoices.VESTIGE_TYPE.equals(key)
-                        && SubclassChoices.isComplete(key, stored, pc.getClazz(), pc.getSubclass(), level)) {
+                if (SubclassChoices.VESTIGE_TYPE.equals(key)) continue;
+                // Catching up fills in what is missing; giving up a known option is the DM's call.
+                if (SubclassChoices.isComplete(key, stored, pc.getClazz(), pc.getSubclass(), level)
+                        || SubclassChoices.leavesOutChosen(key, stored, request, pc.getClazz(), pc.getSubclass(),
+                                level)) {
                     throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                             "In a campaign, only your Dungeon Master can change the " + label(key)
                                     + " once chosen");
