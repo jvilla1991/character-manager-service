@@ -99,6 +99,35 @@ class InventoryEntriesTest {
         assertThat(inventory.get(0)).containsEntry("qty", 2).containsEntry("attuned", true);
     }
 
+    @Test
+    void aCatalogItem_neverStacksOntoADroppedLine() {
+        SrdItem magic = item("au-sun-blade", "Sun Blade", "WEAPON");
+        magic.setRarity("RARE");
+        magic.setRequiresAttunement(true);
+        var inventory = json.parse("[{\"catalogKey\":\"au-sun-blade\",\"name\":\"Sun Blade\",\"qty\":1,"
+                + "\"rarity\":\"RARE\",\"requiresAttunement\":true,\"status\":\"dropped\"}]");
+
+        InventoryEntries.addCatalogItem(inventory, magic, 1, 400000L, json);
+
+        assertThat(inventory).hasSize(2);
+        assertThat(inventory.get(0)).containsEntry("qty", 1).containsEntry("status", "dropped");
+        assertThat(inventory.get(1)).containsEntry("qty", 1).containsEntry("unitCostCp", 400000L)
+                .doesNotContainKey("status");
+    }
+
+    @Test
+    void aCatalogItem_skipsADroppedLine_andStacksOntoTheHeldOneAfterIt() {
+        SrdItem sword = item("longsword", "Longsword", "WEAPON");
+        var inventory = json.parse("[{\"catalogKey\":\"longsword\",\"name\":\"Longsword\",\"qty\":2,\"status\":\"dropped\"},"
+                + "{\"catalogKey\":\"longsword\",\"name\":\"Longsword\",\"qty\":1}]");
+
+        InventoryEntries.addCatalogItem(inventory, sword, 3, null, json);
+
+        assertThat(inventory).hasSize(2);
+        assertThat(inventory.get(0)).containsEntry("qty", 2).containsEntry("status", "dropped");
+        assertThat(inventory.get(1)).containsEntry("qty", 4).doesNotContainKey("status");
+    }
+
     // --- custom items ---
 
     @Test
