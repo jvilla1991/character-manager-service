@@ -804,6 +804,23 @@ class LootServiceTest {
                 + "\"damage\":\"1d8 slashing\",\"properties\":[\"versatile (1d10)\"]}]");
     }
 
+    @Test
+    void approvedSplit_neverStacksALootedItemOntoADroppedLine() {
+        pool.setSplitPhase("VOTING");
+        pool.setCoinCpTotal(0L);
+        stubVote(ballots(null, true, true), List.of(itemShare(101L, 30L, 1)), poolLine(30L, "au-sun-blade", null, 1));
+        when(srdItemRepository.findByItemKeyIn(anyList())).thenReturn(List.of(sunBlade()));
+        PC thessaly = pc(7L, null);
+        thessaly.setInventory("[{\"catalogKey\":\"au-sun-blade\",\"name\":\"Sun Blade\",\"qty\":1,\"status\":\"dropped\"}]");
+        when(pcRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(thessaly));
+
+        lootService.castVote(1L, true, null, playerId);
+
+        assertThat(thessaly.getInventory()).startsWith(
+                "[{\"catalogKey\":\"au-sun-blade\",\"name\":\"Sun Blade\",\"qty\":1,\"status\":\"dropped\"},"
+                        + "{\"catalogKey\":\"au-sun-blade\",\"name\":\"Sun Blade\",\"category\":\"weapon\",\"qty\":1,");
+    }
+
     // --- custom magic items ---
 
     @Test

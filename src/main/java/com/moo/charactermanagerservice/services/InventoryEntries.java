@@ -23,11 +23,14 @@ final class InventoryEntries {
      * Append a catalog item, stacking quantity onto an existing line with the
      * same catalog key. {@code unitCostCp} is the price actually paid — null
      * for loot (nothing was paid, and an unpriced line correctly can't be
-     * sold back without a catalog match).
+     * sold back without a catalog match). A dropped line never absorbs it:
+     * that stack is no longer held (it can't be sold, given or attuned, only
+     * discarded), so a new item stacked there would be lost with it.
      */
     static void addCatalogItem(List<Map<String, Object>> inventory, SrdItem item,
                                int qty, Long unitCostCp, PcJsonColumns json) {
         for (Map<String, Object> entry : inventory) {
+            if ("dropped".equals(entry.get("status"))) continue;
             if (item.getItemKey().equals(entry.get("catalogKey"))) {
                 int existing = entry.get("qty") instanceof Number n ? n.intValue() : 0;
                 entry.put("qty", existing + qty);
