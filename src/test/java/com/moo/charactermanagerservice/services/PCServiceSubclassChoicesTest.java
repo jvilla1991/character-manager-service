@@ -207,19 +207,42 @@ class PCServiceSubclassChoicesTest {
     }
 
     @Test
-    void theOwnerInACampaign_mayFillAShortArcaneShotList_withoutSwapLimits() {
+    void theOwnerInACampaign_mayFillAShortArcaneShotList_keepingTheOptionsItKnows() {
         // Nothing stored at level 5.
         PC fresh = stored("Fighter", "Arcane Archer", 5, 7L, "{\"skills\":[]}");
         pcService.setSubclassChoices(1L, Map.of("arcaneShots", List.of("Shadow Shot", "Seeking Shot")), ownerId);
         assertThat(fresh.getSubclassChoices())
                 .isEqualTo("{\"skills\":[],\"arcaneShots\":[\"Shadow Shot\",\"Seeking Shot\"]}");
 
-        // Two stored at level 7, where three are known: short, so the owner may set the list.
+        // Two stored at level 7, where three are known: short, so the owner adds the third.
         PC short7 = stored("Fighter", "Arcane Archer", 7, 7L, TWO_SHOTS);
         pcService.setSubclassChoices(1L,
-                Map.of("arcaneShots", List.of("Shadow Shot", "Piercing Shot", "Bursting Shot")), ownerId);
+                Map.of("arcaneShots", List.of("Seeking Shot", "Banishing Shot", "Bursting Shot")), ownerId);
         assertThat(short7.getSubclassChoices()).isEqualTo(
-                "{\"skills\":[],\"arcaneShots\":[\"Shadow Shot\",\"Piercing Shot\",\"Bursting Shot\"]}");
+                "{\"skills\":[],\"arcaneShots\":[\"Seeking Shot\",\"Banishing Shot\",\"Bursting Shot\"]}");
+        verify(activityLogService).log(1L, PcActivityType.SUBCLASS_CHOICE,
+                "Set Arcane Shot options: Seeking Shot, Banishing Shot, Bursting Shot", ownerId);
+    }
+
+    @Test
+    void theOwnerInACampaign_cannotGiveUpAKnownOption_whileCatchingUp() {
+        // Short at level 7, but the list sent drops Banishing Shot: that swap is the DM's call.
+        PC short7 = stored("Fighter", "Arcane Archer", 7, 7L, TWO_SHOTS);
+        assertStatus(() -> pcService.setSubclassChoices(1L,
+                Map.of("arcaneShots", List.of("Seeking Shot", "Piercing Shot", "Bursting Shot")), ownerId), 403,
+                "In a campaign, only your Dungeon Master can change the Arcane Shot options once chosen");
+        assertStatus(() -> pcService.setSubclassChoices(1L,
+                Map.of("arcaneShots", List.of("Shadow Shot", "Piercing Shot", "Bursting Shot")), ownerId), 403,
+                "In a campaign, only your Dungeon Master can change the Arcane Shot options once chosen");
+        assertThat(short7.getSubclassChoices()).isEqualTo(TWO_SHOTS);
+        verify(pcRepository, never()).save(any());
+        verifyNoInteractions(activityLogService);
+
+        // The DM may still make the same change.
+        pcService.setSubclassChoices(1L,
+                Map.of("arcaneShots", List.of("Seeking Shot", "Piercing Shot", "Bursting Shot")), dmId);
+        assertThat(short7.getSubclassChoices()).isEqualTo(
+                "{\"skills\":[],\"arcaneShots\":[\"Seeking Shot\",\"Piercing Shot\",\"Bursting Shot\"]}");
     }
 
     @Test

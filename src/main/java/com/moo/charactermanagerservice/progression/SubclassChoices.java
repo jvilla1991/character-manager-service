@@ -342,6 +342,23 @@ public final class SubclassChoices {
         };
     }
 
+    /**
+     * True when the sent value of a list key leaves out something the character has already
+     * chosen: a stored skill pick, or an Arcane Shot option it knows (as {@link #cleaned} keeps
+     * them at this level). Names are compared without regard to case or surrounding spaces. False
+     * for a single-value key, for a key that is not sent and for a key with nothing stored.
+     */
+    public static boolean leavesOutChosen(String key, Choices stored, Choices sent, String clazz, String subclass,
+                                          int level) {
+        Choices kept = cleaned(stored, clazz, subclass, level);
+        Choices request = sent == null ? Choices.NONE : sent;
+        List<String> chosen = SKILLS.equals(key) ? kept.skills() : ARCANE_SHOTS.equals(key) ? kept.arcaneShots() : null;
+        List<String> now = SKILLS.equals(key) ? request.skills() : ARCANE_SHOTS.equals(key) ? request.arcaneShots() : null;
+        if (chosen == null || now == null) return false;
+        Set<String> sentNames = lowerCased(now);
+        return chosen.stream().anyMatch(name -> !sentNames.contains(name.toLowerCase(Locale.ROOT)));
+    }
+
     // ── Making a choice ──────────────────────────────────────────────────────────
 
     /**

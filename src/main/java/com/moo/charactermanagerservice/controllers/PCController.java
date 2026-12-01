@@ -185,7 +185,8 @@ public class PCController {
      *
      * <p>The campaign's DM, or the owner of a character in no campaign, may set any key. The
      * owner of a character in a campaign may always set {@code vestigeType}, and any other key
-     * only while it is missing or short of what the level asks for (403 once it is complete).
+     * only while it is missing or short of what the level asks for, keeping the options already
+     * known (403 once it is complete, or for a list that leaves a known option out).
      * 400 for an empty body, an unknown key, a key the character does not have, or a value the
      * rules refuse.
      */
