@@ -261,6 +261,22 @@ class ShopServiceTest {
     }
 
     @Test
+    void purchase_neverStacksOntoADroppedLine_theBoughtItemIsHeld() {
+        stubActiveShopWithAttendee();
+        when(srdItemRepository.findByItemKey("longsword")).thenReturn(Optional.of(longsword()));
+        PC pc = pcOwnedBy(playerId, "{\"gp\":100}",
+                "[{\"catalogKey\":\"longsword\",\"name\":\"Longsword\",\"qty\":1,\"status\":\"dropped\"}]");
+        when(pcRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(pc));
+        when(pcRepository.save(any(PC.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PurchaseResult result = shopService.purchase(1L, 7L, "longsword", 1, playerId);
+
+        assertThat(result.inventory()).hasSize(2);
+        assertThat(result.inventory().get(0)).containsEntry("qty", 1).containsEntry("status", "dropped");
+        assertThat(result.inventory().get(1)).containsEntry("qty", 1).doesNotContainKey("status");
+    }
+
+    @Test
     void purchase_throws409_whenInsufficientFunds() {
         stubActiveShopWithAttendee();
         when(srdItemRepository.findByItemKey("longsword")).thenReturn(Optional.of(longsword()));
